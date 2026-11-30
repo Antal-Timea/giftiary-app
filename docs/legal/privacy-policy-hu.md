@@ -1,6 +1,6 @@
 # Giftiary – Adatkezelési tájékoztató
 
-**Hatályos:** 2026. november 18.
+**Hatályos:** 2026. november 30.
 
 Ez a tájékoztató azt írja le, hogyan kezeli a Giftiary Android-alkalmazás és a hozzá tartozó szolgáltatás a személyes adatokat. Az angol nyelvű változat tartalmilag megegyezik ezzel a szöveggel.
 
@@ -32,13 +32,18 @@ A Giftiary egy magánszemély által üzemeltetett alkalmazás. Adatvédelmi tis
 
 ### 3.2. Bejelentkezés Google- vagy Facebook-fiókkal (választható)
 
-Ha a „Folytatás Google-fiókkal” vagy a „Folytatás Facebookkal” lehetőséget választod, a bejelentkezés a szolgáltató saját oldalán, böngészőben történik; a Google- vagy Facebook-jelszavadat nem látjuk. A szolgáltatótól a hitelesítési rendszerünk a következőket kapja meg és tárolja a fiókodnál:
+Google- vagy Facebook-fiókkal is bejelentkezhetsz. A Google- vagy Facebook-jelszavadat nem látjuk.
+
+- **Google:** ha a „Folytatás Google-fiókkal” lehetőséget választod, az Android a Google saját fiókválasztóját jeleníti meg (Sign in with Google, az Android Credential Manageren és az eszközödön lévő Google Play-szolgáltatásokon keresztül), böngésző nélkül. Az alkalmazás nem látja, milyen Google-fiókok vannak az eszközön, csak azt, amelyet kiválasztasz. A kiválasztott fiókhoz a Google aláírt, rövid ideig érvényes azonosító tokent (ID token) ad az alkalmazásnak. Az alkalmazás ezt közvetlenül a hitelesítési rendszerünknek küldi el, az ehhez a bejelentkezéshez készült véletlen, egyszer használatos értékkel (nonce) együtt; a hitelesítési rendszer ellenőrzi, hogy a tokent a Google írta alá, a Giftiary számára adták ki, és ehhez a bejelentkezéshez tartozik, majd bejelentkeztet. Az alkalmazás az azonosító tokent és a nonce-t nem tárolja és nem naplózza. (A 0.1.0-beta.8 előtti alkalmazásverziók ehelyett böngészőben nyitják meg a Google bejelentkezési oldalát.)
+- **Facebook:** ha a „Folytatás Facebookkal” lehetőséget választod, a bejelentkezés a Facebook saját oldalán, böngészőben történik.
+
+A szolgáltatótól (Google esetén az azonosító tokenből) a hitelesítési rendszerünk a következőket kapja meg és tárolja a fiókodnál:
 
 - az e-mail-címedet (ha a szolgáltató megosztja) és azt, hogy igazolt-e;
 - a szolgáltatónál használt nevedet és profilképed hivatkozását (URL);
 - a szolgáltatói fiókazonosítódat.
 
-Csak az alapvető bejelentkezési hozzáférést kérjük (e-mail és alapprofil). A Giftiary a szolgáltatótól kapott nevet és profilképet **nem jeleníti meg és nem használja**; a megjelenített nevedet nem tölti ki vele. A Google vagy a Facebook egyéb adataihoz nem férünk hozzá, és az alkalmazásban nincs Google- vagy Facebook-SDK.
+Csak az alapvető bejelentkezési hozzáférést kérjük (e-mail és alapprofil). A Giftiary a szolgáltatótól kapott nevet és profilképet **nem jeleníti meg és nem használja**; a megjelenített nevedet nem tölti ki vele. A Google vagy a Facebook egyéb adataihoz nem férünk hozzá. A Google-bejelentkezéshez az alkalmazás tartalmazza a Google bejelentkezési összetevőit (az Android Credential Managert és a Google Sign in with Google könyvtárát, amelyek az eszközödön lévő Google Play-szolgáltatásokon keresztül működnek); ezeket csak akkor használja, ha a Google-bejelentkezést választod. Az alkalmazásban nincs Facebook-SDK.
 
 Ha ugyanazzal az igazolt e-mail-címmel már van Giftiary-fiókod, a hitelesítési szolgáltató a Google- vagy Facebook-bejelentkezést ehhez a meglévő fiókhoz kapcsolhatja.
 
@@ -151,12 +156,12 @@ Ha bekapcsolod az emlékeztetőket, az alkalmazás a készülékeden, helyben á
 
 Adataidat nem adjuk el, és nem adjuk át harmadik félnek reklám- vagy marketingcélra. A szolgáltatás működtetéséhez az alábbi szolgáltatókat vesszük igénybe:
 
-- **Supabase** (Supabase, Inc.) – hitelesítés (felhasználói fiókok, bejelentkezés, Google- és Facebook-bejelentkezés kezelése), adatbázis és fájltárolás (ajándék-, ajándékötlet-, személy-, kívánság- és profilfotók). A projektünk az Európai Unióban, Frankfurtban (eu-central-1) található adatközpontban fut. A Supabase további alvállalkozókat (például felhőinfrastruktúra-szolgáltatót) vehet igénybe. Adatvédelmi tájékoztatója: https://supabase.com/privacy
+- **Supabase** (Supabase, Inc.) – hitelesítés (felhasználói fiókok, bejelentkezés, a Google-bejelentkezés ellenőrzése és a Facebook-bejelentkezés kezelése), adatbázis és fájltárolás (ajándék-, ajándékötlet-, személy-, kívánság- és profilfotók). A projektünk az Európai Unióban, Frankfurtban (eu-central-1) található adatközpontban fut. A Supabase további alvállalkozókat (például felhőinfrastruktúra-szolgáltatót) vehet igénybe. Adatvédelmi tájékoztatója: https://supabase.com/privacy
 - **Resend** – a megerősítő és jelszó-visszaállító e-mailek kézbesítése (a hitelesítési rendszer egyéni SMTP-szolgáltatójaként), valamint a meghívott e-mail-címekre küldött meghívó e-mailek kézbesítése. Adatvédelmi tájékoztatója: https://resend.com/legal/privacy-policy
 - **Porkbun** – a support@giftiary.app postafiók szolgáltatója: az erre a címre küldött adatvédelmi és támogatási megkeresések fogadása és tárolása.
 - **Google** – az alkalmazás terjesztése a Google Playen.
 
-**Önálló adatkezelők:** ha Google- vagy Facebook-fiókkal jelentkezel be, a bejelentkezést a Google, illetve a Meta a saját adatkezelési szabályai szerint kezeli (https://policies.google.com/privacy, https://www.facebook.com/privacy/policy). Az Android biztonsági mentését és a Google Play-t a Google a saját feltételei szerint üzemelteti.
+**Önálló adatkezelők:** ha Google- vagy Facebook-fiókkal jelentkezel be, a bejelentkezést a Google (a Google-fiókoddal és az eszközödön lévő Google Play-szolgáltatásokkal), illetve a Meta a saját adatkezelési szabályai szerint kezeli (https://policies.google.com/privacy, https://www.facebook.com/privacy/policy). Az Android biztonsági mentését és a Google Play-t a Google a saját feltételei szerint üzemelteti.
 
 Ha jogszabály kötelez rá, az adatokat hatóságnak is átadhatjuk.
 
