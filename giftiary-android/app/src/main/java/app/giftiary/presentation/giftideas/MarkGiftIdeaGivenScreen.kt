@@ -48,6 +48,7 @@ import app.giftiary.presentation.components.GiftiaryPrimaryButton
 import app.giftiary.presentation.components.GiftiaryTextAction
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.giftPrice
 import app.giftiary.presentation.gifts.priceErrorText
 import app.giftiary.presentation.occasions.occasionTitle
@@ -78,7 +79,7 @@ fun MarkGiftIdeaGivenScreen(
     SideEffect { dialogWindow?.setDimAmount(0f) }
     MarkGiftIdeaGivenScreen(
         state = state,
-        onCancel = onBack,
+        onCancel = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onBack),
         onDateChange = viewModel::onDateChange,
         onPriceChange = viewModel::onPriceChange,
         onConfirm = viewModel::confirm,

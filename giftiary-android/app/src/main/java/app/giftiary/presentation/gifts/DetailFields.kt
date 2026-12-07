@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -29,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.giftiary.R
 import app.giftiary.presentation.components.GiftiaryAvatar
 import app.giftiary.presentation.components.RowChevron
+import app.giftiary.presentation.components.rememberWebLinkOpener
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -177,12 +177,11 @@ fun DetailFactValue(value: String, secondary: String? = null) {
 /** The stored product link, opened in the browser on tap; the address itself stays out of the way. */
 @Composable
 fun DetailLinkValue(url: String) {
-    val uriHandler = LocalUriHandler.current
+    val openLink = rememberWebLinkOpener()
     val colors = GiftiaryTheme.colors
     Row(
         modifier = Modifier
-            // A stored link may not be openable (no browser, unusual scheme); that is not an app error.
-            .clickable(onClickLabel = stringResource(R.string.gift_product_url)) { runCatching { uriHandler.openUri(url) } }
+            .clickable(onClickLabel = stringResource(R.string.gift_product_url)) { openLink(url) }
             .heightIn(min = 48.dp)
             .padding(horizontal = GiftiarySpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(GiftiarySpacing.s),

@@ -191,4 +191,23 @@ class MarkGiftIdeaGivenViewModelTest {
         assertEquals(MarkGivenStatus.DONE, viewModel.uiState.value.status)
         assertEquals(1, repository.conversions.size)
     }
+
+    @Test
+    fun `the sheet is changed by a new date or price, and not by the suggested ones`() = runTest {
+        val scarf = ideaEntry(ideaDetails(anna, estimatedPrice = Money(10000, "HUF")), anna)
+        repository.givenIdeas(scarf)
+        val viewModel = viewModel(scarf.idea.id)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onDateChange(LocalDate.of(2026, 3, 12))
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onDateChange(now.atZone(ZoneId.systemDefault()).toLocalDate())
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPriceChange("9900")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.confirm()
+        assertFalse("given", viewModel.uiState.value.hasUnsavedChanges)
+    }
 }

@@ -40,6 +40,7 @@ class WishlistEditorViewModel @AssistedInject constructor(
         when (target) {
             is WishlistEditorTarget.New ->
                 WishlistEditorUiState(isNew = true, status = WishlistEditorStatus.EDITING, personId = target.personId)
+                    .let { it.copy(pristine = it.form) }
             is WishlistEditorTarget.Existing ->
                 WishlistEditorUiState(isNew = false, status = WishlistEditorStatus.LOADING)
         },
@@ -143,14 +144,11 @@ class WishlistEditorViewModel @AssistedInject constructor(
     private fun observePeople() {
         viewModelScope.launch {
             personRepository.observePeople()
-                .catch { _uiState.update { it.copy(personId = null, peopleLoaded = true) } }
+                .catch { _uiState.update { it.withPerson(null).copy(peopleLoaded = true) } }
                 .collect { people ->
                     _uiState.update { state ->
-                        state.copy(
-                            activePeople = people,
-                            peopleLoaded = true,
-                            personId = state.personId?.takeIf { id -> people.any { it.id == id } },
-                        )
+                        state.withPerson(state.personId?.takeIf { id -> people.any { it.id == id } })
+                            .copy(activePeople = people, peopleLoaded = true)
                     }
                 }
         }
@@ -170,6 +168,7 @@ class WishlistEditorViewModel @AssistedInject constructor(
                 }
                 _uiState.update {
                     it.copy(status = WishlistEditorStatus.EDITING, name = wishlist.name, savedName = wishlist.name, owner = owner)
+                        .let { loaded -> loaded.copy(pristine = loaded.form) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -217,9 +216,23 @@ data class WishlistEditorUiState(
     /** The wishes deleted with the list, for the confirmation. */
     val deleteWishCount: Int = 0,
     val isDeleting: Boolean = false,
+    /** The form as the editor opened, against which unsaved changes are told. */
+    val pristine: WishlistForm? = null,
 ) {
     /** A save or delete is in progress; further ones are ignored. */
     val isBusy: Boolean get() = isSaving || isDeleting
+
+    val form: WishlistForm get() = WishlistForm(name.trim(), personId)
+
+    /** Something entered differs from how the editor opened and is not saved yet. */
+    val hasUnsavedChanges: Boolean
+        get() = status == WishlistEditorStatus.EDITING && pristine != null && form != pristine
+
+    /** [personId] dropped by the editor itself, not changed by the user. */
+    internal fun withPerson(personId: UUID?): WishlistEditorUiState = copy(
+        personId = personId,
+        pristine = if (pristine?.personId == this.personId) pristine?.copy(personId = personId) else pristine,
+    )
 
     /** Null stands for the user's own wishlist, offered first. */
     val personOptions: List<Person?> get() = listOf(null) + activePeople
@@ -245,3 +258,6 @@ enum class WishlistWriteError {
     PERSON_UNAVAILABLE,
     DELETE_FAILED,
 }
+
+/** What the wishlist editor changes, as it would be saved. */
+data class WishlistForm(val name: String, val personId: UUID?)

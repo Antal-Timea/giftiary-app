@@ -17,6 +17,7 @@ fun GiftiaryConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    dismissLabel: String = stringResource(R.string.action_cancel),
 ) {
     val colors = GiftiaryTheme.colors
     AlertDialog(
@@ -36,7 +37,7 @@ fun GiftiaryConfirmDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = colors.textSecondary),
             ) {
-                Text(stringResource(R.string.action_cancel))
+                Text(dismissLabel)
             }
         },
         containerColor = colors.surfaceElevated,

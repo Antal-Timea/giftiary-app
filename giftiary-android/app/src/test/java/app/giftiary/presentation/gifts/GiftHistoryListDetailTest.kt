@@ -261,4 +261,30 @@ class GiftHistoryListDetailTest {
         assertEquals(listOf("gift"), deleted)
         assertEquals(0, backs)
     }
+
+    @Test
+    fun `a gift deleted elsewhere leaves its page once, through onDeleted`() {
+        val giftRepository = FakeGiftRepository().apply { givenGifts(book) }
+        val giftViewModel = GiftDetailViewModel(book.gift.id, giftRepository, FakeGiftPhotoRepository())
+        val deleted = mutableListOf<String>()
+        compose.setContent {
+            GiftiaryTheme {
+                GiftDetailScreen(
+                    viewModel = giftViewModel,
+                    onBack = {},
+                    onDeleted = { deleted += "gift" },
+                    onEditGift = {},
+                    onOpenPerson = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), deleted)
+
+        // As from another section's stack, or by sync from another device.
+        compose.runOnIdle { giftRepository.givenGifts() }
+        compose.waitForIdle()
+
+        assertEquals(listOf("gift"), deleted)
+    }
 }

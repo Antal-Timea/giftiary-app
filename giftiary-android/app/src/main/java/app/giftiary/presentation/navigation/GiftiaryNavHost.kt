@@ -1,6 +1,7 @@
 package app.giftiary.presentation.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +18,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.giftiary.presentation.components.LocalUnsavedChangesGate
 import app.giftiary.presentation.components.LocalWidthClass
+import app.giftiary.presentation.components.UnsavedChangesGate
 import app.giftiary.presentation.sharing.InvitationsViewModel
 import app.giftiary.presentation.sharing.PendingJoinViewModel
 import java.util.UUID
@@ -34,24 +37,28 @@ fun GiftiaryNavHost(accountEmail: String?, onSignOut: () -> Unit, modifier: Modi
     // Outside the NavHost, so the rail and the bar stay put while destinations change beside them.
     val backStackEntry by navController.currentBackStackEntryAsState()
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
-    AdaptiveNavigationFrame(
-        selected = backStackEntry?.destination?.section(),
-        onSelect = navController::navigateToSection,
-        modifier = modifier,
-        showBar = backStackEntry?.destination?.showsNavigationBar() == true,
-        onAdd = { quickAddOpen = true },
-        invitationCount = invitationCount,
-    ) {
-        NavHost(
-            navController = navController,
-            startDestination = HomeRoute,
+    // The rail stays beside an open editor, so a section tap asks the editor first.
+    val unsavedChanges = remember { UnsavedChangesGate() }
+    CompositionLocalProvider(LocalUnsavedChangesGate provides unsavedChanges) {
+        AdaptiveNavigationFrame(
+            selected = backStackEntry?.destination?.section(),
+            onSelect = { section -> unsavedChanges.leave { navController.navigateToSection(section) } },
+            modifier = modifier,
+            showBar = backStackEntry?.destination?.showsNavigationBar() == true,
+            onAdd = { quickAddOpen = true },
+            invitationCount = invitationCount,
         ) {
-            homeDestinations(navController, accountEmail, onSignOut)
-            peopleDestinations(navController)
-            occasionDestinations(navController)
-            giftDestinations(navController)
-            wishlistDestinations(navController)
-            sharingDestinations(navController)
+            NavHost(
+                navController = navController,
+                startDestination = HomeRoute,
+            ) {
+                homeDestinations(navController, accountEmail, onSignOut)
+                peopleDestinations(navController)
+                occasionDestinations(navController)
+                giftDestinations(navController)
+                wishlistDestinations(navController)
+                sharingDestinations(navController)
+            }
         }
     }
     if (quickAddOpen) {

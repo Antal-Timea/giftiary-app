@@ -58,6 +58,7 @@ import app.giftiary.presentation.components.LoadingContent
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
 import app.giftiary.presentation.gifts.ShownPhotos
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -232,7 +233,7 @@ private fun SharedWishes(
         modifier = modifier
             .fillMaxSize()
             .giftiaryReadableWidth(),
-        contentPadding = PaddingValues(bottom = GiftiarySpacing.xxl),
+        contentPadding = PaddingValues(bottom = GiftiarySpacing.xxl + LocalNavigationBarOverhang.current),
     ) {
         item {
             WishlistHeader(

@@ -58,6 +58,7 @@ fun GiftiaryTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     // Decorative, as the label names the field, e.g. a link mark.
     leadingIcon: Painter? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     GiftiaryInput(
         value = value,
@@ -73,6 +74,7 @@ fun GiftiaryTextField(
         minLines = minLines,
         suffix = suffix?.let { { Text(it, style = GiftiaryType.fieldValue) } },
         leadingIcon = leadingIcon?.let { { Icon(painter = it, contentDescription = null, modifier = Modifier.size(16.dp)) } },
+        trailingIcon = trailingIcon,
         visualTransformation = visualTransformation,
     )
 }

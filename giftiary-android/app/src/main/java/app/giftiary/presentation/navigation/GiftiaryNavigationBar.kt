@@ -1,7 +1,6 @@
 package app.giftiary.presentation.navigation
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,22 +20,24 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.giftiary.R
 import app.giftiary.presentation.theme.GiftiaryShapes
@@ -45,9 +45,9 @@ import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.presentation.theme.GiftiaryType
 
 /**
- * The phone navigation unit of the design system (DS-04): the aqua wave, the ivory bar with the
- * four destinations, and the coral global add centred on the wave. They are one unit and never
- * appear apart. The add is an action, never a fifth destination: [onAdd] opens Quick Add.
+ * The phone navigation unit of the design system (DS-04): the ivory bar with the four destinations
+ * and the coral global add floating on its top edge. They are one unit and never appear apart. The
+ * add is an action, never a fifth destination: [onAdd] opens Quick Add.
  *
  * [selected] is null on a destination outside the four sections.
  */
@@ -60,12 +60,10 @@ fun GiftiaryNavigationBar(
     invitationCount: Int = 0,
 ) {
     val colors = GiftiaryTheme.colors
-    Box(modifier = modifier.fillMaxWidth()) {
-        Wave(Modifier.fillMaxWidth().height(WaveHeight))
+    Box(modifier = modifier.fillMaxWidth().overhang(AddOverhang)) {
         Row(
             modifier = Modifier
-                // The bar tucks 20dp under the wave.
-                .padding(top = WaveHeight - 20.dp)
+                .padding(top = AddOverhang)
                 .fillMaxWidth()
                 .shadow(elevation = 8.dp, shape = GiftiaryShapes.sheet, ambientColor = colors.textPrimary, spotColor = colors.textPrimary)
                 .background(colors.navigationSurface, GiftiaryShapes.sheet)
@@ -137,25 +135,25 @@ private fun GlobalAdd(onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** The design's curve, M0,32 C120,-6 270,-6 390,32 on a 390×46 box, stretched to the width. */
-@Composable
-private fun Wave(modifier: Modifier) {
-    val color = GiftiaryTheme.colors.surfaceContext
-    Canvas(modifier = modifier) {
-        val x = size.width / 390f
-        val y = size.height / 46f
-        val path = Path().apply {
-            moveTo(0f, 32f * y)
-            cubicTo(120f * x, -6f * y, 270f * x, -6f * y, 390f * x, 32f * y)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        drawPath(path, color)
-    }
-}
+/** How far the add rises above the bar's sheet, whose top edge it straddles. */
+internal val AddOverhang = 32.dp
 
-private val WaveHeight = 52.dp
+/**
+ * How far the bottom navigation reaches over the screen above it: [AddOverhang] while the bar is
+ * shown, nothing beside the rail. The screen runs on beneath the add, so its scrolling content ends
+ * with this much more room, for the last item to come clear of the add rather than under it.
+ */
+val LocalNavigationBarOverhang = compositionLocalOf { 0.dp }
+
+/**
+ * The add rises over the content instead of taking a band above the bar: the bar is laid out as
+ * tall as its sheet, and the content above runs on up to the sheet, beside and behind the add.
+ */
+private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val overhang = height.roundToPx().coerceAtMost(placeable.height)
+    layout(placeable.width, placeable.height - overhang) { placeable.place(0, -overhang) }
+}
 
 /** The four destinations, in the bar's order; Lists is the Wishlists section. */
 private enum class BarItem(

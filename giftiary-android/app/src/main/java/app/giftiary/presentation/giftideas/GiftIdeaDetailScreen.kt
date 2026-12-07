@@ -38,12 +38,14 @@ import app.giftiary.domain.model.GiftIdea
 import app.giftiary.domain.model.GiftIdeaStatus
 import app.giftiary.domain.model.Money
 import app.giftiary.domain.model.Person
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.domain.repository.GiftIdeaEntry
 import app.giftiary.presentation.components.GiftiaryConfirmDialog
 import app.giftiary.presentation.components.GiftiaryDivider
 import app.giftiary.presentation.components.GiftiaryPrimaryButton
 import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
+import app.giftiary.presentation.components.LeaveWhenGone
 import app.giftiary.presentation.components.LoadingContent
 import app.giftiary.presentation.components.MessageContent
 import app.giftiary.presentation.components.OptionsMenu
@@ -56,6 +58,7 @@ import app.giftiary.presentation.gifts.DetailLinkValue
 import app.giftiary.presentation.gifts.DetailNote
 import app.giftiary.presentation.gifts.PhotoOrPlaceholder
 import app.giftiary.presentation.gifts.giftPrice
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.occasions.occasionDayMonth
 import app.giftiary.presentation.occasions.occasionTitle
 import app.giftiary.presentation.theme.GiftiarySpacing
@@ -75,9 +78,10 @@ fun GiftIdeaDetailScreen(
     onOpenPerson: (UUID) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.content) {
-        if (state.content == GiftIdeaDetailContent.Deleted) onDeleted()
-    }
+    LeaveWhenGone(
+        gone = state.content == GiftIdeaDetailContent.Deleted || state.content == GiftIdeaDetailContent.NotFound,
+        leave = onDeleted,
+    )
     GiftIdeaDetailScreen(
         state = state,
         onBack = onBack,
@@ -182,7 +186,7 @@ private fun GiftIdeaDetails(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
-            .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
+            .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl + LocalNavigationBarOverhang.current),
     ) {
         GiftiaryTaskHeader(
             title = idea.name,
@@ -290,7 +294,7 @@ private fun IdeaFacts(idea: GiftIdea, modifier: Modifier = Modifier) {
         } else if (estimate != null) {
             add { DetailFactRow(stringResource(R.string.gift_idea_estimated_price)) { DetailFactValue(estimate) } }
         }
-        idea.productUrl?.let { url -> add { DetailFactRow(stringResource(R.string.gift_product_url)) { DetailLinkValue(url) } } }
+        idea.productUrl?.takeIf(ProductUrl::isValid)?.let { url -> add { DetailFactRow(stringResource(R.string.gift_product_url)) { DetailLinkValue(url) } } }
     }
     Column(modifier = modifier.fillMaxWidth()) {
         rows.forEachIndexed { index, row ->

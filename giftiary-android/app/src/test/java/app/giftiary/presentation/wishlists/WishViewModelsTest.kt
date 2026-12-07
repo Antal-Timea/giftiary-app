@@ -75,6 +75,46 @@ class WishViewModelsTest {
     }
 
     @Test
+    fun `an invalid product link is shown, nothing is stored, and every entered value stays`() = runTest {
+        val viewModel = editor(WishEditorTarget.New(list.id))
+        viewModel.onNameChange("Lamp")
+        viewModel.onPriceChange("12990")
+        viewModel.onNoteChange("Brass")
+        viewModel.onProductUrlChange(" example.com/lamp ")
+
+        viewModel.save()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.showInvalidProductUrl)
+        assertEquals(WishEditorStatus.EDITING, state.status)
+        assertTrue(repository.currentWishes.isEmpty())
+        assertEquals(listOf("Lamp", "12990", "Brass", " example.com/lamp "), listOf(state.name, state.price, state.note, state.productUrl))
+
+        viewModel.onProductUrlChange("https://example.com/lamp")
+        assertFalse("typing clears the error", viewModel.uiState.value.showInvalidProductUrl)
+        viewModel.save()
+        assertEquals("https://example.com/lamp", repository.currentWishes.single().productUrl)
+    }
+
+    @Test
+    fun `a stored link that is not a web address opens as written, and must be fixed or cleared to save`() = runTest {
+        val legacy = wish(list.id, "Lamp", productUrl = "emag.hu lampa")
+        repository.givenWishes(legacy)
+        val viewModel = editor(WishEditorTarget.Existing(legacy.id))
+        assertEquals("emag.hu lampa", viewModel.uiState.value.productUrl)
+        assertFalse("not flagged before a save is tried", viewModel.uiState.value.showInvalidProductUrl)
+
+        viewModel.onNameChange("Brass lamp")
+        viewModel.save()
+        assertTrue(viewModel.uiState.value.showInvalidProductUrl)
+        assertEquals(legacy, repository.currentWishes.single())
+
+        viewModel.onProductUrlChange(" ")
+        viewModel.save()
+        assertEquals(legacy.copy(name = "Brass lamp", productUrl = null), repository.currentWishes.single())
+    }
+
+    @Test
     fun `editing starts from the stored wish and keeps it on its wishlist`() = runTest {
         val lamp = wish(list.id, "Lamp", note = "Brass", estimatedPrice = Money(12990, "HUF"), productUrl = "https://example.com")
         repository.givenWishes(lamp)
@@ -400,5 +440,34 @@ class WishViewModelsTest {
 
         repository.wishesWaitingToSync.value = setOf(lamp.id)
         assertTrue(viewModel.uiState.value.waitingToSync)
+    }
+
+    // ---- unsaved changes in the editor ----
+
+    @Test
+    fun `a new wish is changed once anything is entered, a photo included`() = runTest {
+        val viewModel = editor(WishEditorTarget.New(list.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onNoteChange("Brass")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onNoteChange("")
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPhotoPicked("content://picked")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `an edited wish is unchanged as loaded, changed by a price, and not once saved`() = runTest {
+        val lamp = wish(list.id, "Lamp", estimatedPrice = Money(12990, "HUF")).also { repository.givenWishes(it) }
+        val viewModel = editor(WishEditorTarget.Existing(lamp.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPriceChange("9990")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.save()
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
 }

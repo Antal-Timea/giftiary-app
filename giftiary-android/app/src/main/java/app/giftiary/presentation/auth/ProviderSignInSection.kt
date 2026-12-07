@@ -40,13 +40,19 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Signing in with the providers this build offers, shared by sign-in and account creation. */
+/** Signing in with the providers offered now, shared by sign-in and account creation. */
 @HiltViewModel
 class ProviderSignInViewModel @Inject constructor(
     private val providerSignIn: ProviderSignIn,
 ) : ViewModel() {
 
-    val providers: List<AuthProvider> = providerSignIn.providers
+    val providers: StateFlow<List<AuthProvider>> = providerSignIn.providers
+
+    init {
+        // Each time sign-in or account creation opens, so a flag changed in the dashboard shows
+        // without a new release. The screen draws at once and gains Facebook if it is switched on.
+        viewModelScope.launch { providerSignIn.refreshProviders() }
+    }
 
     val state: StateFlow<ProviderSignInState> = providerSignIn.state
 
@@ -54,8 +60,16 @@ class ProviderSignInViewModel @Inject constructor(
     private val _pageToOpen = MutableStateFlow<String?>(null)
     val pageToOpen: StateFlow<String?> = _pageToOpen.asStateFlow()
 
-    fun begin(provider: AuthProvider) {
-        viewModelScope.launch { providerSignIn.begin(provider)?.let { _pageToOpen.value = it } }
+    /** Starts signing in with [provider]; [activity] hosts Google's sheet. */
+    fun begin(provider: AuthProvider, activity: Context) {
+        when (provider) {
+            // The view model's scope outlives the activity, so a rotation while the sheet is open
+            // does not cancel the sign-in.
+            AuthProvider.GOOGLE -> viewModelScope.launch { providerSignIn.signInWithGoogle(activity) }
+            AuthProvider.FACEBOOK -> viewModelScope.launch {
+                providerSignIn.begin(provider)?.let { _pageToOpen.value = it }
+            }
+        }
     }
 
     /** The page to open now, handed out once. */
@@ -94,14 +108,15 @@ private fun browserFor(context: Context): String? {
 
 @Composable
 internal fun rememberProviderClick(viewModel: ProviderSignInViewModel): (AuthProvider) -> Unit {
-    // The activity, so the tab opens in Giftiary's task and the callback link closes it again.
+    // The activity, so the tab opens in Giftiary's task and the callback link closes it again, and
+    // Google's sheet is drawn over it.
     val context = LocalContext.current
     val page by viewModel.pageToOpen.collectAsStateWithLifecycle()
     LaunchedEffect(page) {
         val url = viewModel.takePageToOpen() ?: return@LaunchedEffect
         if (!openProviderPage(context, url)) viewModel.onBrowserMissing()
     }
-    return viewModel::begin
+    return { provider -> viewModel.begin(provider, context) }
 }
 
 /**

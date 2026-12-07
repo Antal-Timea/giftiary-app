@@ -240,4 +240,38 @@ class WishlistEditorViewModelTest {
         assertFalse(state.isBusy)
         assertEquals("Birthday 2027", state.name)
     }
+
+    // ---- unsaved changes ----
+
+    @Test
+    fun `a new wishlist is changed by its name or person, not by a person the editor drops`() = runTest {
+        people.givenPeople(anna)
+        val viewModel = editor(WishlistEditorTarget.New(anna.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPersonChange(null)
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onPersonChange(anna)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        people.givenPeople()
+        assertNull(viewModel.uiState.value.personId)
+        assertFalse("Anna went away; the user changed nothing", viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onNameChange("Christmas")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `a renamed wishlist is changed until it is saved`() = runTest {
+        val list = wishlist("Birthday").also { wishlists.givenWishlists(it) }
+        val viewModel = editor(WishlistEditorTarget.Existing(list.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onNameChange("Birthday 2027")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.save()
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
 }

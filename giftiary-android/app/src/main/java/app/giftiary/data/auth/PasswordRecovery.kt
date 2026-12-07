@@ -183,10 +183,11 @@ class PasswordRecovery @Inject constructor(
             auth.exchangeRecoveryCode(current)
             RecoveryState.ChoosingPassword()
         } catch (e: AuthException) {
-            if (e.error == AuthError.NETWORK_UNAVAILABLE) {
-                RecoveryState.Failed(RecoveryFailure.NETWORK)
-            } else {
-                RecoveryState.Failed(RecoveryFailure.LINK_INVALID)
+            when (e.error) {
+                AuthError.NETWORK_UNAVAILABLE -> RecoveryState.Failed(RecoveryFailure.NETWORK)
+                // Someone signed in while the link waited, e.g. with Google: nothing was exchanged.
+                AuthError.SIGNED_IN_ALREADY -> RecoveryState.Failed(RecoveryFailure.SIGNED_IN, afterExchange = false)
+                else -> RecoveryState.Failed(RecoveryFailure.LINK_INVALID)
             }
         }
         synchronized(lock) {

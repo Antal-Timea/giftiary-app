@@ -88,7 +88,9 @@ flowchart TD
 - Kotlin, Jetpack Compose with Material 3, Coroutines and Flow, Hilt, Room (KSP), Navigation
   Compose (type-safe routes), kotlinx.serialization, WorkManager.
 - supabase-kt (Auth, PostgREST, Storage) over Ktor/OkHttp.
-- Sign-in uses email and password, or Google/Facebook through Supabase in a browser tab, with PKCE.
+- Sign-in uses email and password; Google natively through Credential Manager, with the ID token
+  verified by Supabase Auth; Facebook through Supabase in a browser tab, with PKCE, shown only while
+  the backend's `facebook_login_enabled` feature flag is on.
 - `minSdk` 26, `targetSdk` 37.
 
 ## Repository layout
@@ -145,6 +147,10 @@ supabase.publishableKey=<your project's publishable key>
 # auth.google.enabled=true
 # auth.facebook.enabled=true
 ```
+
+Native Google sign-in asks for ID tokens issued to the Web OAuth client set as
+`GOOGLE_SERVER_CLIENT_ID` in `giftiary-android/app/build.gradle.kts`. It is a public identifier,
+not a secret; replace it with your own project's Web client ID if you enable Google.
 
 **To run it against your own Supabase project:**
 1. Create a project.

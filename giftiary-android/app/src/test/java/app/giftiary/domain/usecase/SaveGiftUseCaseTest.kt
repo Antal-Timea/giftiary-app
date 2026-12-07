@@ -49,6 +49,34 @@ class SaveGiftUseCaseTest {
     }
 
     @Test
+    fun `a web link is stored trimmed but otherwise as typed`() = runTest {
+        val link = "https://bolt.hu/konyv?szin=kek&meret=2#leiras"
+        saveGift.add(givenToAnna.copy(productUrl = "  $link "))
+
+        assertEquals(link, repository.lastSaved!!.productUrl)
+    }
+
+    @Test
+    fun `a link that is not a web address is refused when adding and when editing`() = runTest {
+        saveGift.add(givenToAnna)
+        val existing = repository.currentGifts.single()
+        val untouched = FakeGiftRepository().apply {
+            people[anna.id] = anna
+            givenGifts(existing)
+        }
+        val save = SaveGiftUseCase(untouched)
+
+        listOf("bolt.hu/konyv", "javascript:alert(1)", "file:///sdcard/a.html", "https://bolt .hu").forEach { link ->
+            val added = save.add(givenToAnna.copy(productUrl = link))
+            val updated = save.update(existing.gift.id, givenToAnna.copy(productUrl = link))
+
+            assertEquals(link, SaveGiftResult.Invalid(setOf(GiftInputError.PRODUCT_URL_INVALID)), added)
+            assertEquals(link, SaveGiftResult.Invalid(setOf(GiftInputError.PRODUCT_URL_INVALID)), updated)
+        }
+        assertNull(untouched.lastSaved)
+    }
+
+    @Test
     fun `a given gift needs a recipient`() = runTest {
         val result = saveGift.add(givenToAnna.copy(recipientPersonId = null))
 

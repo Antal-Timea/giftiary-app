@@ -60,7 +60,7 @@ class MarkGiftIdeaGivenViewModel @AssistedInject constructor(
                             estimate = entry.idea.estimatedPrice,
                             price = price?.let { PriceFormat.formatForInput(it, Locale.getDefault()) }.orEmpty(),
                             currencyCode = price?.currencyCode ?: DefaultCurrency.CODE,
-                        )
+                        ).let { ready -> ready.copy(pristine = ready.form) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -131,7 +131,18 @@ data class MarkGivenUiState(
     val writeFailed: Boolean = false,
     /** The gift created from the idea, once [status] is [MarkGivenStatus.DONE]. */
     val giftId: UUID? = null,
-)
+    /** The date and price as the sheet opened, against which unsaved changes are told. */
+    val pristine: MarkGivenForm? = null,
+) {
+    val form: MarkGivenForm get() = MarkGivenForm(givenAt, price.trim())
+
+    /** The date or price differs from how the sheet opened and nothing is stored yet. */
+    val hasUnsavedChanges: Boolean
+        get() = status == MarkGivenStatus.READY && pristine != null && form != pristine
+}
+
+/** What the mark-as-given sheet changes before the gift is created. */
+data class MarkGivenForm(val givenAt: LocalDate, val price: String)
 
 enum class MarkGivenStatus {
     LOADING,

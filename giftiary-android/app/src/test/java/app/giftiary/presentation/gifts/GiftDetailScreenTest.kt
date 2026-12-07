@@ -1,9 +1,13 @@
 package app.giftiary.presentation.gifts
 
+import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -21,14 +25,17 @@ import app.giftiary.domain.repository.OccasionDetails
 import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.testing.giftDetails
 import app.giftiary.testing.giftEntry
+import app.giftiary.testing.RecordingUriHandler
 import app.giftiary.testing.occasion
 import app.giftiary.testing.person
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 
@@ -56,23 +63,27 @@ class GiftDetailScreenTest {
     private var state by mutableStateOf(GiftDetailUiState())
 
     private var shown = false
+    private val opened = mutableListOf<String>()
+    private var uriHandler: UriHandler = RecordingUriHandler(opened)
 
     private fun show(state: GiftDetailUiState) {
         this.state = state
         if (shown) return
         shown = true
         compose.setContent {
-            GiftiaryTheme {
-                GiftDetailScreen(
-                    state = this.state,
-                    onBack = { actions += "back" },
-                    onEditGift = { actions += "edit ${it.gift.name}" },
-                    onOpenPerson = { actions += "person ${it.name}" },
-                    onDeleteRequested = { actions += "delete requested" },
-                    onDeleteConfirmed = { actions += "delete confirmed" },
-                    onDeleteDismissed = { actions += "delete dismissed" },
-                    onDeleteErrorShown = { actions += "error shown" },
-                )
+            CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                GiftiaryTheme {
+                    GiftDetailScreen(
+                        state = this.state,
+                        onBack = { actions += "back" },
+                        onEditGift = { actions += "edit ${it.gift.name}" },
+                        onOpenPerson = { actions += "person ${it.name}" },
+                        onDeleteRequested = { actions += "delete requested" },
+                        onDeleteConfirmed = { actions += "delete confirmed" },
+                        onDeleteDismissed = { actions += "delete dismissed" },
+                        onDeleteErrorShown = { actions += "error shown" },
+                    )
+                }
             }
         }
     }
@@ -124,6 +135,36 @@ class GiftDetailScreenTest {
         compose.onNodeWithText("Birthday", substring = true).assertDoesNotExist()
         compose.onNodeWithText("comfortable", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Waiting to sync", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the product link opens the stored address as it is`() {
+        val link = "https://example.com/headphones?colour=black#specs"
+        show(loaded(full.copy(gift = full.gift.copy(productUrl = link))))
+
+        compose.onNodeWithText(link).performClick()
+
+        assertEquals(listOf(link), opened)
+        assertNull(ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `with no app to open the link, the tap says so`() {
+        uriHandler = RecordingUriHandler(opened) { ActivityNotFoundException() }
+        show(loaded(full))
+
+        compose.onNodeWithText("https://example.com/headphones").performClick()
+
+        assertEquals("No app on this device can open this link.", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `a stored link that is not a web address is not offered`() {
+        listOf("example.com/headphones", "javascript:alert(1)", "https://exa mple.com").forEach { legacy ->
+            show(loaded(full.copy(gift = full.gift.copy(productUrl = legacy))))
+            compose.onNodeWithText(legacy, substring = true).assertDoesNotExist()
+            compose.onNodeWithText("42,990", substring = true).assertExists()
+        }
     }
 
     @Test

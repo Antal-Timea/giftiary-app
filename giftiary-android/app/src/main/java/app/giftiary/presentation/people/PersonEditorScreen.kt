@@ -44,6 +44,7 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoSources
 import app.giftiary.presentation.theme.GiftiarySpacing
@@ -72,7 +73,7 @@ fun PersonEditorScreen(
     }
     PersonEditorScreen(
         state = state,
-        onBack = onClose,
+        onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onClose),
         onNameChange = viewModel::onNameChange,
         onRelationshipChange = viewModel::onRelationshipChange,
         onSave = viewModel::save,
@@ -215,8 +216,8 @@ private fun PersonForm(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
             .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
     ) {

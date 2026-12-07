@@ -69,6 +69,19 @@ class FakeAuthRepository : AuthRepository {
         return "https://auth.example.test/authorize?provider=${provider.name.lowercase()}"
     }
 
+    /** Thrown as an [AuthException] by the next Google ID token sign-in. */
+    var googleFailure: AuthError? = null
+
+    /** The ID tokens and raw nonces Google sign-in was called with. */
+    val googleCalls = mutableListOf<Pair<String, String>>()
+
+    override suspend fun signInWithGoogle(idToken: String, nonce: String) {
+        googleCalls += idToken to nonce
+        gate?.await()
+        googleFailure?.let { throw AuthException(it) }
+        state.value = AuthState.SignedIn(callbackUser)
+    }
+
     override suspend fun completeSignIn(code: String) {
         completeCalls += code
         gate?.await()

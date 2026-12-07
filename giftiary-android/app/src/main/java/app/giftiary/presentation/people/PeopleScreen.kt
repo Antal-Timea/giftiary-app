@@ -56,6 +56,7 @@ import app.giftiary.presentation.gifts.ShownPhotos
 import app.giftiary.presentation.home.ComingUpBand
 import app.giftiary.presentation.home.ComingUpContent
 import app.giftiary.presentation.home.ComingUpViewModel
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.navigation.hasNavigationRail
 import app.giftiary.presentation.occasions.occasionShortDayMonth
 import app.giftiary.presentation.occasions.occasionTitle
@@ -162,7 +163,7 @@ private fun PeopleList(
         modifier = modifier
             .fillMaxSize()
             .giftiaryReadableWidth(),
-        contentPadding = PaddingValues(bottom = bottomClearance),
+        contentPadding = PaddingValues(bottom = bottomClearance + LocalNavigationBarOverhang.current),
     ) {
         item { PeopleHeader() }
         item {

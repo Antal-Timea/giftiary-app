@@ -135,7 +135,8 @@ class GiftIdeaRowTest {
         assertBrown(centre())
 
         rows = listOf(book.copy(idea = book.idea.copy(photoPath = other)))
-        compose.waitUntil(timeoutMillis = 5_000) { centre().blue > 0.4f }
+        // While the new photo decodes, the old image may be leaving: capturing it then can throw.
+        compose.waitUntil(timeoutMillis = 5_000) { runCatching { centre().blue > 0.4f }.getOrDefault(false) }
         assertEquals("the replacement, not the old photo", 0x8A / 255f, centre().blue, 0.06f)
 
         rows = listOf(book.copy(idea = book.idea.copy(photoPath = null)))

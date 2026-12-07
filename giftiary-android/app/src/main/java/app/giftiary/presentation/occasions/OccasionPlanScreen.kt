@@ -31,6 +31,7 @@ import app.giftiary.presentation.components.GiftiaryDivider
 import app.giftiary.presentation.components.GiftiaryPillButton
 import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
+import app.giftiary.presentation.components.LeaveWhenGone
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
 import app.giftiary.presentation.giftideas.GiftIdeaRow
@@ -38,6 +39,7 @@ import app.giftiary.presentation.gifts.DetailContextCard
 import app.giftiary.presentation.gifts.ShownPhotos
 import app.giftiary.presentation.home.DaysCountdown
 import app.giftiary.presentation.home.occasionPlanText
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -54,6 +56,7 @@ fun OccasionPlanScreen(
     onAddGiftIdea: (occasion: Occasion) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LeaveWhenGone(gone = state == OccasionPlanUiState.NotFound, leave = onBack)
     OccasionPlanScreen(
         state = state,
         onBack = onBack,
@@ -118,7 +121,7 @@ private fun PlanContent(
         modifier = modifier
             .fillMaxSize()
             .giftiaryReadableWidth(),
-        contentPadding = PaddingValues(bottom = GiftiarySpacing.xxl),
+        contentPadding = PaddingValues(bottom = GiftiarySpacing.xxl + LocalNavigationBarOverhang.current),
     ) {
         item {
             GiftiaryTaskHeader(

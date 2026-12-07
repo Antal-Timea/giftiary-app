@@ -6,6 +6,8 @@ import app.giftiary.domain.model.AuthState
 import app.giftiary.domain.repository.AuthError
 import app.giftiary.domain.repository.AuthProvider
 import app.giftiary.testing.FakeAuthRepository
+import app.giftiary.testing.FakeFeatureFlagRemote
+import app.giftiary.testing.FakeGoogleIdTokens
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,14 +26,25 @@ import org.robolectric.RobolectricTestRunner
 class AuthCallbackHandlerTest {
 
     private val auth = FakeAuthRepository().apply { state.value = AuthState.SignedOut }
-    private val providerSignIn = ProviderSignIn(auth, EnabledAuthProviders(setOf(AuthProvider.GOOGLE)))
+    private val providerSignIn = ProviderSignIn(
+        auth,
+        EnabledAuthProviders(setOf(AuthProvider.FACEBOOK)),
+        FakeFeatureFlagRemote(ProviderSignIn.FACEBOOK_LOGIN_FLAG),
+        FakeGoogleIdTokens(),
+    )
+
+    // Callback links answer browser sign-ins, i.e. Facebook's.
+    private suspend fun beginInBrowser() {
+        providerSignIn.refreshProviders()
+        providerSignIn.begin(AuthProvider.FACEBOOK)
+    }
 
     private fun TestScope.handler() =
         AuthCallbackHandler(auth, providerSignIn, CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
 
     @Test
     fun `a provider's callback code signs the account in and ends the sign-in`() = runTest {
-        providerSignIn.begin(AuthProvider.GOOGLE)
+        beginInBrowser()
 
         assertTrue(handler().handle(view("giftiary://auth/callback?code=one-time")))
 
@@ -42,7 +55,7 @@ class AuthCallbackHandlerTest {
 
     @Test
     fun `the exchange shows while it runs`() = runTest {
-        providerSignIn.begin(AuthProvider.GOOGLE)
+        beginInBrowser()
         val gate = CompletableDeferred<Unit>().also { auth.gate = it }
 
         handler().handle(view("giftiary://auth/callback?code=one-time"))
@@ -54,7 +67,7 @@ class AuthCallbackHandlerTest {
 
     @Test
     fun `a failed exchange of a provider sign-in is reported`() = runTest {
-        providerSignIn.begin(AuthProvider.GOOGLE)
+        beginInBrowser()
         auth.completeFailure = AuthError.NETWORK_UNAVAILABLE
 
         handler().handle(view("giftiary://auth/callback?code=one-time"))
@@ -74,8 +87,19 @@ class AuthCallbackHandlerTest {
     }
 
     @Test
+    fun `a late callback while someone is signed in changes nothing and shows nothing`() = runTest {
+        // E.g. a confirmation link opened after signing in with Google, while a page was still open.
+        beginInBrowser()
+        auth.completeFailure = AuthError.SIGNED_IN_ALREADY
+
+        assertTrue(handler().handle(view("giftiary://auth/callback?code=one-time")))
+
+        assertEquals(ProviderSignInState.Idle, providerSignIn.state.value)
+    }
+
+    @Test
     fun `a callback error ends the provider sign-in without an exchange`() = runTest {
-        providerSignIn.begin(AuthProvider.GOOGLE)
+        beginInBrowser()
 
         assertTrue(handler().handle(view("giftiary://auth/callback?error=access_denied")))
 

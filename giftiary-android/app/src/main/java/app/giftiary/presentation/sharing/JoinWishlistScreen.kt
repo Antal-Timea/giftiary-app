@@ -81,8 +81,8 @@ fun JoinWishlistScreen(
                 modifier = Modifier
                     .padding(contentPadding)
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
                     .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .giftiaryReadableWidth()
                     .padding(
                         start = GiftiarySpacing.taskGutter,

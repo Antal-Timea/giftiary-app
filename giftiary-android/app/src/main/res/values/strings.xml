@@ -71,6 +71,10 @@ big stories</string>
 
     <string name="navigate_back">Back</string>
     <string name="action_cancel">Cancel</string>
+    <string name="unsaved_changes_title">Discard changes?</string>
+    <string name="unsaved_changes_message">What you entered here has not been saved.</string>
+    <string name="unsaved_changes_discard">Discard</string>
+    <string name="unsaved_changes_keep">Keep editing</string>
 
     <string name="people_title">People</string>
     <string name="people_add">Add person</string>
@@ -236,6 +240,7 @@ big stories</string>
     <string name="gift_price">Price</string>
     <string name="gift_note_placeholder">Anything you want to remember about this gift…</string>
     <string name="gift_product_url_placeholder">Paste a link</string>
+    <string name="product_url_invalid">Enter a web address that starts with https:// or http://.</string>
     <string name="gift_error_name_required">Enter what the gift was</string>
     <string name="gift_error_recipient_required">Choose who the gift was for</string>
     <string name="gift_error_giver_required">Choose who gave you the gift</string>
@@ -336,6 +341,10 @@ big stories</string>
     <string name="auth_error_rate_limited">Too many attempts. Wait a moment and try again.</string>
     <string name="auth_error_unknown">Something went wrong. Please try again.</string>
     <string name="auth_password_confirmation">Confirm password</string>
+    <string name="auth_show_password">Show password</string>
+    <string name="auth_hide_password">Hide password</string>
+    <string name="auth_show_password_confirmation">Show confirmed password</string>
+    <string name="auth_hide_password_confirmation">Hide confirmed password</string>
     <string name="auth_error_confirmation_required">Enter your password again.</string>
     <string name="auth_error_passwords_do_not_match">The passwords do not match.</string>
     <plurals name="sync_status_waiting">
@@ -602,6 +611,8 @@ big stories</string>
     <string name="quick_add_person_description">Add someone important</string>
     <string name="quick_add_list">List</string>
     <string name="quick_add_list_description">Create a wishlist</string>
+    <string name="quick_add_occasion">Occasion</string>
+    <string name="quick_add_occasion_description">Add an important date or event</string>
     <!-- Lists and wishlists, redesigned -->
     <string name="lists_title">Lists</string>
     <string name="lists_subtitle">Wish, plan and share with the people you love.</string>
@@ -628,6 +639,7 @@ big stories</string>
     <string name="wish_add_description">Add a wish to this wishlist</string>
     <string name="wish_price_estimate">~%1$s</string>
     <string name="wish_view_link">View link</string>
+    <string name="link_no_app">No app on this device can open this link.</string>
     <string name="wish_more">Options for %1$s</string>
     <string name="wish_edit">Edit wish</string>
     <string name="shared_wish_get">I’ll get this</string>

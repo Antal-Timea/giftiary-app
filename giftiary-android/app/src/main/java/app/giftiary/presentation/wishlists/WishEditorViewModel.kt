@@ -3,6 +3,7 @@ package app.giftiary.presentation.wishlists
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.giftiary.domain.model.DefaultCurrency
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.domain.model.Wish
 import app.giftiary.domain.repository.GiftPhotoRepository
 import app.giftiary.domain.repository.GiftPhotoUnavailableException
@@ -60,7 +61,7 @@ class WishEditorViewModel @AssistedInject constructor(
     }
 
     fun onProductUrlChange(url: String) {
-        _uiState.update { it.copy(productUrl = url) }
+        _uiState.update { it.copy(productUrl = url, showInvalidProductUrl = false) }
     }
 
     fun onNoteChange(note: String) {
@@ -165,8 +166,9 @@ class WishEditorViewModel @AssistedInject constructor(
         val price = PriceFormat.parse(state.price, state.currencyCode)
         val priceError = price.toError()
         val nameRequired = state.name.isBlank()
-        if (priceError != null || nameRequired) {
-            _uiState.update { it.copy(priceError = priceError, showNameRequired = nameRequired) }
+        val invalidUrl = state.productUrl.isNotBlank() && !ProductUrl.isValid(state.productUrl.trim())
+        if (priceError != null || nameRequired || invalidUrl) {
+            _uiState.update { it.copy(priceError = priceError, showNameRequired = nameRequired, showInvalidProductUrl = invalidUrl) }
             return
         }
         val input = WishInput(
@@ -188,6 +190,7 @@ class WishEditorViewModel @AssistedInject constructor(
                     when (result) {
                         SaveWishResult.SAVED -> it.copy(status = WishEditorStatus.SAVED)
                         SaveWishResult.BLANK_NAME -> it.copy(isSaving = false, showNameRequired = true)
+                        SaveWishResult.INVALID_PRODUCT_URL -> it.copy(isSaving = false, showInvalidProductUrl = true)
                     }
                 }
             } catch (e: CancellationException) {
@@ -211,7 +214,7 @@ class WishEditorViewModel @AssistedInject constructor(
                     when (target) {
                         is WishEditorTarget.New -> when (val wishlist = repository.getWishlist(target.wishlistId)) {
                             null -> state.copy(status = WishEditorStatus.WISHLIST_NOT_FOUND)
-                            else -> state.copy(status = WishEditorStatus.EDITING, wishlistName = wishlist.name)
+                            else -> state.copy(status = WishEditorStatus.EDITING, wishlistName = wishlist.name).let { it.copy(pristine = it.form) }
                         }
                         is WishEditorTarget.Existing -> when (val wish = repository.getWish(target.wishId)) {
                             null -> state.copy(status = WishEditorStatus.NOT_FOUND)
@@ -249,7 +252,7 @@ class WishEditorViewModel @AssistedInject constructor(
             productUrl = wish.productUrl.orEmpty(),
             note = wish.note.orEmpty(),
             photoPath = wish.photoPath,
-        )
+        ).let { it.copy(pristine = it.form) }
     }
 }
 
@@ -269,6 +272,8 @@ data class WishEditorUiState(
     val note: String = "",
     val showNameRequired: Boolean = false,
     val priceError: PriceError? = null,
+    /** The product link is not a web address; it is kept as typed so it can be corrected. */
+    val showInvalidProductUrl: Boolean = false,
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
     /** The list the wish is on, which it cannot leave; null until known. */
@@ -287,9 +292,17 @@ data class WishEditorUiState(
     val photoError: GiftPhotoError? = null,
     /** The save was refused because the picked photo is no longer on this device. */
     val photoUnavailableOnSave: Boolean = false,
+    /** The form as the editor opened, against which unsaved changes are told. */
+    val pristine: WishForm? = null,
 ) {
     /** A save or delete is in progress; further ones are ignored. */
     val isBusy: Boolean get() = isSaving || isDeleting
+
+    val form: WishForm get() = WishForm(name.trim(), price.trim(), currencyCode, productUrl.trim(), note.trim(), photoPath)
+
+    /** Something entered differs from how the editor opened and is not saved yet. */
+    val hasUnsavedChanges: Boolean
+        get() = status == WishEditorStatus.EDITING && pristine != null && form != pristine
 }
 
 enum class WishEditorStatus {
@@ -307,3 +320,13 @@ enum class WishEditorStatus {
     /** The wish was deleted; the screen should close, along with the wish's page. */
     DELETED,
 }
+
+/** What the wish editor changes, as it would be saved. */
+data class WishForm(
+    val name: String,
+    val price: String,
+    val currencyCode: String,
+    val productUrl: String,
+    val note: String,
+    val photoPath: String?,
+)

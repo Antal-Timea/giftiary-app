@@ -38,7 +38,7 @@ class OccasionEditorViewModel @AssistedInject constructor(
                 forPerson = target.personId != null,
                 // The user's own occasions are mostly Christmas; a person's, a birthday.
                 type = if (target.personId != null) OccasionType.BIRTHDAY else OccasionType.CHRISTMAS,
-            )
+            ).let { it.copy(pristine = it.form) }
             is OccasionEditorTarget.Existing -> OccasionEditorUiState(isNew = false, status = OccasionEditorStatus.LOADING)
         },
     )
@@ -167,7 +167,7 @@ class OccasionEditorViewModel @AssistedInject constructor(
                             month = occasion.month,
                             year = occasion.year?.toString().orEmpty(),
                             repeatsYearly = occasion.repeatsYearly,
-                        )
+                        ).let { loaded -> loaded.copy(pristine = loaded.form) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -230,7 +230,24 @@ data class OccasionEditorUiState(
     val isBusy: Boolean = false,
     val confirmingDelete: Boolean = false,
     val writeFailed: Boolean = false,
+    /** The form as the editor opened, against which unsaved changes are told. */
+    val pristine: OccasionForm? = null,
 ) {
+    /** What would be saved; a title or yearly choice the type hides does not count. */
+    val form: OccasionForm
+        get() = OccasionForm(
+            type = type,
+            title = if (showsTitle) title.trim() else "",
+            day = day.trim(),
+            month = month,
+            year = year.trim(),
+            repeatsYearly = !showsRepeatsYearly || repeatsYearly,
+        )
+
+    /** Something entered differs from how the editor opened and is not saved yet. */
+    val hasUnsavedChanges: Boolean
+        get() = status == OccasionEditorStatus.EDITING && pristine != null && form != pristine
+
     /**
      * Christmas is not offered for a person, nor a birthday or name day for the user's own
      * occasions, which have no one to show them for; an existing occasion's type stays selectable.
@@ -273,3 +290,13 @@ enum class OccasionEditorStatus {
     /** The change was stored locally; the screen should close. */
     CLOSED,
 }
+
+/** What the occasion editor changes, as it would be saved. */
+data class OccasionForm(
+    val type: OccasionType,
+    val title: String,
+    val day: String,
+    val month: Int?,
+    val year: String,
+    val repeatsYearly: Boolean,
+)

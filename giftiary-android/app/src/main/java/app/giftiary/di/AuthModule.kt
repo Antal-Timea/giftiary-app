@@ -4,7 +4,9 @@ import app.giftiary.BuildConfig
 import app.giftiary.data.auth.AUTH_CALLBACK_HOST
 import app.giftiary.data.auth.AUTH_CALLBACK_SCHEME
 import app.giftiary.data.auth.AUTH_CALLBACK_URL
+import app.giftiary.data.auth.CredentialManagerGoogleIdTokens
 import app.giftiary.data.auth.EnabledAuthProviders
+import app.giftiary.data.auth.GoogleIdTokens
 import app.giftiary.data.auth.PasswordRecovery
 import app.giftiary.data.auth.ProviderPageResolver
 import app.giftiary.data.auth.RecoveryGate
@@ -34,6 +36,9 @@ abstract class AuthModule {
 
     @Binds
     abstract fun bindRecoveryGate(impl: PasswordRecovery): RecoveryGate
+
+    @Binds
+    abstract fun bindGoogleIdTokens(impl: CredentialManagerGoogleIdTokens): GoogleIdTokens
 
     companion object {
 

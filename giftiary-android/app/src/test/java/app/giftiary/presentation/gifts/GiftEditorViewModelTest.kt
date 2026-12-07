@@ -182,6 +182,50 @@ class GiftEditorViewModelTest {
     }
 
     @Test
+    fun `an invalid link is refused with every value kept, and fixing it saves`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onPersonChange(anna)
+        viewModel.onNameChange("Book")
+        viewModel.onPriceChange("12500")
+        viewModel.onNoteChange("Signed")
+        viewModel.onProductUrlChange("bolt.hu/konyv")
+
+        viewModel.save()
+
+        val refused = viewModel.uiState.value
+        assertEquals(setOf(GiftInputError.PRODUCT_URL_INVALID), refused.errors)
+        assertEquals(GiftEditorStatus.EDITING, refused.status)
+        assertEquals(listOf("Book", "12500", "Signed", "bolt.hu/konyv"), listOf(refused.name, refused.price, refused.note, refused.productUrl))
+        assertEquals(anna.id, refused.personId)
+        assertNull(gifts.lastSaved)
+
+        viewModel.onProductUrlChange(" https://bolt.hu/konyv?id=7#reszletek ")
+        assertEquals(emptySet<GiftInputError>(), viewModel.uiState.value.errors)
+        viewModel.save()
+
+        assertEquals(GiftEditorStatus.CLOSED, viewModel.uiState.value.status)
+        assertEquals("https://bolt.hu/konyv?id=7#reszletek", gifts.lastSaved!!.productUrl)
+    }
+
+    @Test
+    fun `a gift stored with an invalid link must have it fixed or cleared to be saved`() = runTest {
+        val gift = giftEntry(giftDetails(GiftDirection.GIVEN, anna, "Book").copy(productUrl = "emag.hu lampa"), anna)
+        gifts.givenGifts(gift)
+        val viewModel = viewModel(GiftEditorTarget.Existing(gift.gift.id))
+        assertEquals("emag.hu lampa", viewModel.uiState.value.productUrl)
+
+        viewModel.save()
+        assertEquals(setOf(GiftInputError.PRODUCT_URL_INVALID), viewModel.uiState.value.errors)
+        assertNull(gifts.lastSaved)
+
+        viewModel.onProductUrlChange("")
+        viewModel.save()
+
+        assertEquals(GiftEditorStatus.CLOSED, viewModel.uiState.value.status)
+        assertNull(gifts.lastSaved!!.productUrl)
+    }
+
+    @Test
     fun `without any people the editor asks to add someone first`() {
         people.givenPeople()
 
@@ -528,5 +572,54 @@ class GiftEditorViewModelTest {
         assertFalse(state.isBusy)
         assertFalse(state.isDeleting)
         assertEquals("Novel", state.name)
+    }
+
+    // ---- unsaved changes ----
+
+    @Test
+    fun `a new gift opens unchanged, even when its preselected person is dropped`() {
+        assertFalse(viewModel().uiState.value.hasUnsavedChanges)
+        assertFalse(viewModel(GiftEditorTarget.New(GiftDirection.RECEIVED, anna.id)).uiState.value.hasUnsavedChanges)
+
+        val dropped = viewModel(GiftEditorTarget.New(personId = UUID.randomUUID())).uiState.value
+        assertNull(dropped.personId)
+        assertFalse("the editor dropped it, not the user", dropped.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `a gift is changed by its date, price, photo or person, and not once they are put back`() {
+        val viewModel = viewModel()
+        val today = viewModel.uiState.value.givenAt
+
+        viewModel.onDateChange(today.minusDays(3))
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onDateChange(today)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPriceChange("4500")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onPriceChange("")
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPhotoPicked("content://picked")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        val other = viewModel()
+        other.onPersonChange(anna)
+        assertTrue("a person is a change", other.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `an edited gift is unchanged as loaded and once saved`() = runTest {
+        val gift = giftEntry(giftDetails(GiftDirection.GIVEN, anna, "Book").copy(price = Money(1250, "EUR")), anna)
+        gifts.givenGifts(gift)
+        val viewModel = viewModel(GiftEditorTarget.Existing(gift.gift.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onNoteChange("Signed copy")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.save()
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
 }

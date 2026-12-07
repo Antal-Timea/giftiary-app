@@ -19,6 +19,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import app.giftiary.testing.FakeGoogleIdTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -63,27 +64,17 @@ class ProviderSignInUrlTest {
                 respond("", status, location?.let { headersOf(HttpHeaders.Location, it) } ?: headersOf())
             },
         ),
+        FakeGoogleIdTokens(),
     )
 
     private val facebookPage = "https://www.facebook.com/dialog/oauth?client_id=1&state=s"
 
     @Test
-    fun `google opens its own page, found through Supabase with PKCE and the account chooser`() = runBlocking {
-        val page = repository { HttpStatusCode.Found to "https://accounts.google.com/o/oauth2/v2/auth?state=s" }
-            .providerSignInUrl(AuthProvider.GOOGLE)
+    fun `google has no page to find, it signs in natively and nothing is requested`() = runBlocking {
+        val error = runCatching { repository { HttpStatusCode.Found to facebookPage }.providerSignInUrl(AuthProvider.GOOGLE) }
 
-        assertEquals("https://accounts.google.com/o/oauth2/v2/auth?state=s", page)
-        val authorize = requests.single()
-        assertEquals("https://example.supabase.co/auth/v1/authorize", authorize.toString().substringBefore('?'))
-        assertEquals("google", authorize.getQueryParameter("provider"))
-        assertEquals(AUTH_CALLBACK_URL, authorize.getQueryParameter("redirect_to"))
-        assertEquals("s256", authorize.getQueryParameter("code_challenge_method")?.lowercase())
-        assertNotNull(authorize.getQueryParameter("code_challenge"))
-        assertEquals("select_account", authorize.getQueryParameter("prompt"))
-        assertNull("no extra scopes", authorize.getQueryParameter("scopes"))
-        // The verifier stays on the device for the exchange; only its challenge leaves.
-        val verifier = withTimeout(5_000) { while (verifiers.loadCodeVerifier() == null) delay(10); verifiers.loadCodeVerifier() }
-        assertFalse(verifier!! in authorize.toString())
+        assertEquals(AuthError.PROVIDER_FAILED, (error.exceptionOrNull() as AuthException).error)
+        assertTrue(requests.isEmpty())
     }
 
     @Test
@@ -92,11 +83,16 @@ class ProviderSignInUrlTest {
 
         assertEquals(facebookPage, page)
         val authorize = requests.single()
+        assertEquals("https://example.supabase.co/auth/v1/authorize", authorize.toString().substringBefore('?'))
         assertEquals("facebook", authorize.getQueryParameter("provider"))
         assertEquals(AUTH_CALLBACK_URL, authorize.getQueryParameter("redirect_to"))
+        assertEquals("s256", authorize.getQueryParameter("code_challenge_method")?.lowercase())
         assertNotNull(authorize.getQueryParameter("code_challenge"))
         assertNull(authorize.getQueryParameter("prompt"))
         assertNull(authorize.getQueryParameter("scopes"))
+        // The verifier stays on the device for the exchange; only its challenge leaves.
+        val verifier = withTimeout(5_000) { while (verifiers.loadCodeVerifier() == null) delay(10); verifiers.loadCodeVerifier() }
+        assertFalse(verifier!! in authorize.toString())
     }
 
     @Test

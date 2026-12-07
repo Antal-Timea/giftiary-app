@@ -76,7 +76,7 @@ class GiftIdeaEditorViewModel @AssistedInject constructor(
                 status = GiftIdeaEditorStatus.EDITING,
                 recipientId = target.personId,
                 occasionId = target.occasionId,
-            )
+            ).let { it.copy(pristine = it.form) }
             is GiftIdeaEditorTarget.Existing ->
                 GiftIdeaEditorUiState(isNew = false, status = GiftIdeaEditorStatus.LOADING)
         },
@@ -128,7 +128,7 @@ class GiftIdeaEditorViewModel @AssistedInject constructor(
     }
 
     fun onProductUrlChange(url: String) {
-        _uiState.update { it.copy(productUrl = url) }
+        _uiState.update { it.copy(productUrl = url, errors = it.errors - GiftIdeaInputError.PRODUCT_URL_INVALID) }
     }
 
     fun onNoteChange(note: String) {
@@ -337,7 +337,10 @@ class GiftIdeaEditorViewModel @AssistedInject constructor(
             }
             if (offered.none { it.id == prefill }) {
                 // Only if the user has not chosen another meanwhile.
-                _uiState.update { if (it.occasionId == prefill) it.copy(occasionId = null) else it }
+                // Dropped by the editor, not changed by the user.
+                _uiState.update {
+                    if (it.occasionId == prefill) it.copy(occasionId = null, pristine = it.pristine?.copy(occasionId = null)) else it
+                }
             }
         }
     }
@@ -376,11 +379,14 @@ class GiftIdeaEditorViewModel @AssistedInject constructor(
         fun GiftIdeaEditorUiState.withActivePeople(people: List<Person>): GiftIdeaEditorUiState {
             val selectedIsKnown =
                 recipientId == null || people.any { it.id == recipientId } || historicalRecipient?.id == recipientId
+            val keptRecipientId = if (selectedIsKnown || status == GiftIdeaEditorStatus.LOADING) recipientId else null
             return copy(
                 activePeople = people,
                 peopleLoaded = true,
                 // A preselected person who is gone or not the user's is dropped rather than shown blank.
-                recipientId = if (selectedIsKnown || status == GiftIdeaEditorStatus.LOADING) recipientId else null,
+                recipientId = keptRecipientId,
+                // Dropped by the editor, not changed by the user.
+                pristine = if (pristine?.recipientId == recipientId) pristine?.copy(recipientId = keptRecipientId) else pristine,
             )
         }
 
@@ -403,7 +409,7 @@ class GiftIdeaEditorViewModel @AssistedInject constructor(
                 productUrl = idea.productUrl.orEmpty(),
                 note = idea.note.orEmpty(),
                 photoPath = idea.photoPath,
-            )
+            ).let { it.copy(pristine = it.form) }
         }
 
         fun PriceFormat.ParseResult.moneyOrNull(): Money? = (this as? PriceFormat.ParseResult.Valid)?.money
@@ -464,7 +470,28 @@ data class GiftIdeaEditorUiState(
     /** The name as stored, which the delete confirmation names even while [name] is being edited. */
     val savedName: String = "",
     val confirmingDelete: Boolean = false,
+    /** The form as the editor opened, against which unsaved changes are told. */
+    val pristine: GiftIdeaForm? = null,
 ) {
+    val form: GiftIdeaForm
+        get() = GiftIdeaForm(
+            recipientId = recipientId,
+            occasionId = occasionId,
+            name = name.trim(),
+            ideaStatus = ideaStatus,
+            estimatedPrice = estimatedPrice.trim(),
+            estimatedCurrencyCode = estimatedCurrencyCode,
+            actualPrice = actualPrice.trim(),
+            actualCurrencyCode = actualCurrencyCode,
+            productUrl = productUrl.trim(),
+            note = note.trim(),
+            photoPath = photoPath,
+        )
+
+    /** Something entered differs from how the editor opened and is not saved yet. */
+    val hasUnsavedChanges: Boolean
+        get() = status == GiftIdeaEditorStatus.EDITING && pristine != null && form != pristine
+
     val recipientOptions: List<Person> get() = personChoices(activePeople, historicalRecipient, recipientId)
 
     val selectedRecipient: Person? get() = recipientOptions.find { it.id == recipientId }
@@ -510,3 +537,18 @@ enum class GiftIdeaWriteError {
     /** The picked photo is no longer on this device; it was dropped and the idea not saved. */
     PHOTO_UNAVAILABLE,
 }
+
+/** What the gift idea editor changes, as it would be saved. */
+data class GiftIdeaForm(
+    val recipientId: UUID?,
+    val occasionId: UUID?,
+    val name: String,
+    val ideaStatus: GiftIdeaStatus,
+    val estimatedPrice: String,
+    val estimatedCurrencyCode: String,
+    val actualPrice: String,
+    val actualCurrencyCode: String,
+    val productUrl: String,
+    val note: String,
+    val photoPath: String?,
+)

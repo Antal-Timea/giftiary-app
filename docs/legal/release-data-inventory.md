@@ -20,12 +20,16 @@
   - The invite token travels in the URL fragment, which never reaches a server.
 - **SDKs** (`app/build.gradle.kts`): AndroidX, Compose, Room, WorkManager, Hilt, coroutines,
   kotlinx.serialization, supabase-kt (auth, postgrest, storage) over Ktor/OkHttp, androidx.browser.
-  No analytics, crash reporting, advertising, Firebase, Google or Facebook SDK.
+  From 0.1.0-beta.8, Sign in with Google: `androidx.credentials` with its Google Play services
+  provider (`credentials-play-services-auth`, which brings `play-services-auth`) and `googleid`.
+  They run only when the user taps Continue with Google and return an ID token to the app.
+  No analytics, crash reporting, advertising, Firebase or Facebook SDK.
 - **Logs:**
   - `android.util.Log` warnings and debug lines (sync counts, failure kinds, class names) and supabase-kt's own error logs go to the device's logcat only.
   - Nothing is uploaded. No ids, emails or content are logged by app code.
-- **Network:** HTTPS to the Supabase project only (Auth, PostgREST, Storage). Provider sign-in
-  opens the provider's page in a browser Custom Tab.
+- **Network:** HTTPS to the Supabase project only (Auth, PostgREST, Storage). Google sign-in
+  goes through Google Play services on the device (account chooser), then the ID token to
+  Supabase Auth; Facebook sign-in opens Facebook's page in a browser Custom Tab.
 
 ## Data flows
 

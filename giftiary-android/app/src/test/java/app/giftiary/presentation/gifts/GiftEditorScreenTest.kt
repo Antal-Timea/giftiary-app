@@ -247,6 +247,23 @@ class GiftEditorScreenTest {
     }
 
     @Test
+    fun `a link error opens the details, sits under the link and keeps what was typed`() {
+        show(adding.copy(personId = peter.id, name = "LEGO", productUrl = "lego.hu/szett", errors = setOf(GiftInputError.PRODUCT_URL_INVALID)))
+
+        assertTopToBottom(listOf("Product link", "lego.hu/szett", "Enter a web address that starts with https:// or http://.", "Save gift"))
+        compose.onNodeWithText("LEGO").assertExists()
+        compose.onNodeWithText("Fewer details").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "hu-w390dp-h3000dp")
+    fun `the link error is said in Hungarian`() {
+        show(adding.copy(productUrl = "javascript:alert(1)", errors = setOf(GiftInputError.PRODUCT_URL_INVALID)))
+
+        compose.onNodeWithText("Adj meg egy https:// vagy http:// kezdetű webcímet.", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun `typing in the details reaches the editor`() {
         show(editing.copy(price = "", note = "", productUrl = ""))
 

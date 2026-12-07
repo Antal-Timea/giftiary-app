@@ -20,11 +20,13 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.giftiary.R
 import app.giftiary.domain.model.Money
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.domain.model.Wish
 import app.giftiary.presentation.components.GiftiaryConfirmDialog
 import app.giftiary.presentation.components.GiftiaryDivider
 import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
+import app.giftiary.presentation.components.LeaveWhenGone
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.PendingSyncStatus
 import app.giftiary.presentation.components.giftiaryReadableWidth
@@ -35,6 +37,7 @@ import app.giftiary.presentation.gifts.DetailLinkValue
 import app.giftiary.presentation.gifts.DetailNote
 import app.giftiary.presentation.gifts.PhotoOrPlaceholder
 import app.giftiary.presentation.gifts.giftPrice
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
 import java.time.Instant
@@ -47,9 +50,10 @@ fun WishDetailScreen(
     onEditWish: (UUID) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.content) {
-        if (state.content == WishDetailContent.Deleted) onBack()
-    }
+    LeaveWhenGone(
+        gone = state.content == WishDetailContent.Deleted || state.content == WishDetailContent.NotFound,
+        leave = onBack,
+    )
     WishDetailScreen(
         state = state,
         onBack = onBack,
@@ -140,7 +144,7 @@ private fun WishDetails(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
-            .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
+            .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl + LocalNavigationBarOverhang.current),
     ) {
         GiftiaryTaskHeader(
             title = wish.name,
@@ -175,7 +179,8 @@ private fun WishDetails(
                     DetailFactValue(stringResource(R.string.wish_price_estimate, giftPrice(it)))
                 }
             }
-            wish.productUrl?.let { url ->
+            // A link stored before links were checked is not offered if it could not open.
+            wish.productUrl?.takeIf(ProductUrl::isValid)?.let { url ->
                 if (wish.estimatedPrice != null) GiftiaryDivider()
                 DetailFactRow(stringResource(R.string.gift_product_url)) { DetailLinkValue(url) }
             }

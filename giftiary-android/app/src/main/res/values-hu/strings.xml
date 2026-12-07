@@ -70,6 +70,10 @@ nagy történetek</string>
 
     <string name="navigate_back">Vissza</string>
     <string name="action_cancel">Mégse</string>
+    <string name="unsaved_changes_title">Elveted a változtatásokat?</string>
+    <string name="unsaved_changes_message">Amit itt megadtál, még nincs elmentve.</string>
+    <string name="unsaved_changes_discard">Elvetés</string>
+    <string name="unsaved_changes_keep">Szerkesztés folytatása</string>
 
     <string name="people_title">Emberek</string>
     <string name="people_add">Személy hozzáadása</string>
@@ -235,6 +239,7 @@ nagy történetek</string>
     <string name="gift_price">Ár</string>
     <string name="gift_note_placeholder">Bármi, amire ezzel az ajándékkal kapcsolatban emlékezni szeretnél…</string>
     <string name="gift_product_url_placeholder">Illessz be egy linket</string>
+    <string name="product_url_invalid">Adj meg egy https:// vagy http:// kezdetű webcímet.</string>
     <string name="gift_error_name_required">Add meg, mi volt az ajándék</string>
     <string name="gift_error_recipient_required">Válaszd ki, kinek szólt az ajándék</string>
     <string name="gift_error_giver_required">Válaszd ki, kitől kaptad az ajándékot</string>
@@ -335,6 +340,10 @@ nagy történetek</string>
     <string name="auth_error_rate_limited">Túl sok próbálkozás. Várj egy kicsit, és próbáld újra.</string>
     <string name="auth_error_unknown">Valami hiba történt. Próbáld újra.</string>
     <string name="auth_password_confirmation">Jelszó megerősítése</string>
+    <string name="auth_show_password">Jelszó megjelenítése</string>
+    <string name="auth_hide_password">Jelszó elrejtése</string>
+    <string name="auth_show_password_confirmation">Megerősített jelszó megjelenítése</string>
+    <string name="auth_hide_password_confirmation">Megerősített jelszó elrejtése</string>
     <string name="auth_error_confirmation_required">Add meg újra a jelszavad.</string>
     <string name="auth_error_passwords_do_not_match">A két jelszó nem egyezik.</string>
     <plurals name="sync_status_waiting">
@@ -600,6 +609,8 @@ nagy történetek</string>
     <string name="quick_add_person_description">Adj hozzá valakit, aki fontos</string>
     <string name="quick_add_list">Lista</string>
     <string name="quick_add_list_description">Hozz létre egy kívánságlistát</string>
+    <string name="quick_add_occasion">Alkalom</string>
+    <string name="quick_add_occasion_description">Adj hozzá egy fontos dátumot vagy eseményt</string>
     <!-- Lists and wishlists, redesigned -->
     <string name="lists_title">Listák</string>
     <string name="lists_subtitle">Kívánj, tervezz és ossz meg a szeretteiddel.</string>
@@ -626,6 +637,7 @@ nagy történetek</string>
     <string name="wish_add_description">Kívánság hozzáadása ehhez a listához</string>
     <string name="wish_price_estimate">kb. %1$s</string>
     <string name="wish_view_link">Link megnyitása</string>
+    <string name="link_no_app">A link nem nyitható meg ezen az eszközön.</string>
     <string name="wish_more">%1$s – további lehetőségek</string>
     <string name="wish_edit">Kívánság szerkesztése</string>
     <string name="shared_wish_get">Megveszem</string>

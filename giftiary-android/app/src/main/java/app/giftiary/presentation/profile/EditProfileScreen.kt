@@ -43,6 +43,7 @@ import app.giftiary.presentation.components.GiftiarySecondaryButton
 import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoSources
 import app.giftiary.presentation.people.PersonAvatar
@@ -56,7 +57,7 @@ fun EditProfileScreen(viewModel: EditProfileViewModel, onBack: () -> Unit) {
     EditProfileContent(
         state = state,
         actions = EditProfileActions(
-            onBack = onBack,
+            onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onBack),
             onNameChange = viewModel::onNameChange,
             onSave = viewModel::onSave,
             onRetry = viewModel::load,

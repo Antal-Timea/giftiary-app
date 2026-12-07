@@ -48,6 +48,7 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoError
 import app.giftiary.presentation.gifts.GiftPhotoSources
@@ -78,7 +79,7 @@ fun GiftIdeaEditorScreen(
     GiftIdeaEditorScreen(
         state = state,
         actions = GiftIdeaEditorActions(
-            onBack = onClose,
+            onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onClose),
             onOpenPeople = onOpenPeople,
             onRecipientChange = viewModel::onRecipientChange,
             onOccasionChange = viewModel::onOccasionChange,
@@ -228,13 +229,14 @@ private fun GiftIdeaFormContent(
 ) {
     val canEdit = state.status == GiftIdeaEditorStatus.EDITING && !state.isBusy
     var detailsShown by rememberSaveable { mutableStateOf(!state.isNew) }
-    // A price error is in the details: they open so it can be seen.
-    val showDetails = detailsShown || state.estimatedPriceError != null || state.actualPriceError != null
+    // Price and link errors are in the details: they open so the error can be seen.
+    val showDetails = detailsShown || state.estimatedPriceError != null || state.actualPriceError != null ||
+        GiftIdeaInputError.PRODUCT_URL_INVALID in state.errors
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
             .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
     ) {
@@ -386,6 +388,7 @@ private fun GiftIdeaDetails(state: GiftIdeaEditorUiState, actions: GiftIdeaEdito
             label = stringResource(R.string.gift_product_url),
             modifier = Modifier.fillMaxWidth(),
             placeholder = stringResource(R.string.gift_product_url_placeholder),
+            errorMessage = if (GiftIdeaInputError.PRODUCT_URL_INVALID in state.errors) stringResource(R.string.product_url_invalid) else null,
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             leadingIcon = painterResource(R.drawable.ic_link),

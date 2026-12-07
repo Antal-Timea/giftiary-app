@@ -2,6 +2,7 @@ package app.giftiary.domain.usecase
 
 import app.giftiary.domain.model.GiftDirection
 import app.giftiary.domain.model.Money
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.domain.repository.GiftDetails
 import app.giftiary.domain.repository.GiftRepository
 import java.time.LocalDate
@@ -33,6 +34,7 @@ class SaveGiftUseCase @Inject constructor(
         if (input.direction == GiftDirection.RECEIVED && input.giverPersonId == null) {
             add(GiftInputError.GIVER_REQUIRED)
         }
+        if (input.productUrl.trimToNull()?.let(ProductUrl::isValid) == false) add(GiftInputError.PRODUCT_URL_INVALID)
     }
 
     private suspend fun withValidInput(input: GiftInput, save: suspend (GiftDetails) -> Unit): SaveGiftResult {
@@ -82,4 +84,5 @@ enum class GiftInputError {
     NAME_REQUIRED,
     RECIPIENT_REQUIRED,
     GIVER_REQUIRED,
+    PRODUCT_URL_INVALID,
 }
