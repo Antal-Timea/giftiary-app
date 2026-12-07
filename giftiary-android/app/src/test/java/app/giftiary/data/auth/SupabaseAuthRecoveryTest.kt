@@ -2,6 +2,7 @@ package app.giftiary.data.auth
 
 import app.giftiary.domain.repository.AuthError
 import app.giftiary.domain.repository.AuthException
+import app.giftiary.testing.FakeGoogleIdTokens
 import app.giftiary.testing.noProviderPages
 import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
@@ -64,7 +65,7 @@ class SupabaseAuthRecoveryTest {
             defaultRedirectUrl = AUTH_CALLBACK_URL
         }
     }.auth
-    private val repository = SupabaseAuthRepository(auth, noProviderPages())
+    private val repository = SupabaseAuthRepository(auth, noProviderPages(), FakeGoogleIdTokens())
 
     @After
     fun tearDown() {

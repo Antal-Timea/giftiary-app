@@ -81,6 +81,7 @@ import app.giftiary.presentation.components.GiftiaryDivider
 import app.giftiary.presentation.components.GiftiaryPillButton
 import app.giftiary.presentation.components.GiftiaryRow
 import app.giftiary.presentation.components.HeroCircleButton
+import app.giftiary.presentation.components.LeaveWhenGone
 import app.giftiary.presentation.components.LoadingContent
 import app.giftiary.presentation.components.MessageContent
 import app.giftiary.presentation.components.RowSupportingText
@@ -93,6 +94,7 @@ import app.giftiary.presentation.gifts.ShownPhotos
 import app.giftiary.presentation.gifts.rememberDecodedImage
 import app.giftiary.presentation.home.DaysCountdown
 import app.giftiary.presentation.home.PlanLine
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.occasions.occasionDateLine
 import app.giftiary.presentation.occasions.occasionDayMonth
 import app.giftiary.presentation.occasions.occasionTitle
@@ -125,9 +127,7 @@ fun PersonDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val personPhoto by viewModel.personPhoto.collectAsStateWithLifecycle()
     val deletion by viewModel.deletion.collectAsStateWithLifecycle()
-    LaunchedEffect(deletion.deleted) {
-        if (deletion.deleted) onDeleted()
-    }
+    LeaveWhenGone(gone = deletion.deleted || state == PersonDetailUiState.NotFound, leave = onDeleted)
     PersonDetailScreen(
         state = state,
         giftPhotos = viewModel.giftPhotos,
@@ -599,7 +599,7 @@ private fun HistoryPart(top: Boolean = false, bottom: Boolean = false, content: 
             .then(if (top) Modifier.padding(top = GiftiarySpacing.xl) else Modifier)
             .fillMaxWidth()
             .background(GiftiaryTheme.colors.surfaceAlt, if (top) GiftiaryShapes.sheet else RectangleShape)
-            .padding(top = if (top) GiftiarySpacing.s else 0.dp, bottom = if (bottom) GiftiarySpacing.xxl else 0.dp),
+            .padding(top = if (top) GiftiarySpacing.s else 0.dp, bottom = if (bottom) GiftiarySpacing.xxl + LocalNavigationBarOverhang.current else 0.dp),
         content = content,
     )
 }

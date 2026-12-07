@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import app.giftiary.domain.model.Money
 import app.giftiary.domain.model.Wish
 import app.giftiary.presentation.theme.GiftiaryTheme
+import app.giftiary.testing.RecordingUriHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -99,6 +101,30 @@ class WishDetailScreenTest {
         listOf("Approximate price", "Product link", "View link").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
         assertEquals(0, compose.onAllNodes(hasContentDescription("photo", substring = true, ignoreCase = true)).fetchSemanticsNodes().size)
         compose.onNodeWithText("Edit wish").assertDoesNotExist()
+    }
+
+    @Test
+    fun `View link opens the stored address as it is`() {
+        val opened = mutableListOf<String>()
+        val link = "https://example.org/headphones?colour=black#specs"
+        compose.setContent {
+            CompositionLocalProvider(LocalUriHandler provides RecordingUriHandler(opened)) {
+                GiftiaryTheme { WishDetailScreen(loaded(full.copy(productUrl = link)), {}, {}, {}, {}, {}, {}) }
+            }
+        }
+
+        compose.onNodeWithText("View link").performClick()
+
+        assertEquals(listOf(link), opened)
+    }
+
+    @Test
+    fun `a stored link that is not a web address offers nothing to tap`() {
+        listOf("emag.hu lampa", "javascript:alert(1)", "https://exa mple.com").forEach { legacy ->
+            show(loaded(full.copy(productUrl = legacy)))
+            listOf("Product link", "View link").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+            compose.onNodeWithText("Approximate price").assertExists()
+        }
     }
 
     @Test

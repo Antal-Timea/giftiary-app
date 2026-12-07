@@ -11,10 +11,13 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.providers.Facebook
 import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.github.jan.supabase.auth.user.UserInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,6 +33,7 @@ import javax.inject.Singleton
 class SupabaseAuthRepository @Inject constructor(
     private val auth: Auth,
     private val providerPages: ProviderPageResolver,
+    private val googleIdTokens: GoogleIdTokens,
 ) : AuthRepository {
 
     override val authState: Flow<AuthState> = auth.sessionStatus.toAuthStates(::storedUser)
@@ -57,16 +61,28 @@ class SupabaseAuthRepository @Inject constructor(
     // uses no provider API, so it asks for nothing beyond the sign-in itself.
     override suspend fun providerSignInUrl(provider: AuthProvider): String = asAuthFailure {
         val authorizeUrl = when (provider) {
-            // A shared phone can pick another account after a sign-out instead of the browser's last one.
-            AuthProvider.GOOGLE -> auth.getOAuthUrl(Google, AUTH_CALLBACK_URL) { queryParams["prompt"] = "select_account" }
+            AuthProvider.GOOGLE -> throw AuthException(AuthError.PROVIDER_FAILED)
             AuthProvider.FACEBOOK -> auth.getOAuthUrl(Facebook, AUTH_CALLBACK_URL)
         }
         providerPages.providerPage(authorizeUrl)
     }
 
-    override suspend fun completeSignIn(code: String) = asAuthFailure {
-        auth.exchangeCodeForSession(code)
-        Unit
+    // The same Supabase project and Google provider as before, so an account first made through
+    // the browser flow signs in to itself. Never logged: the config's toString carries both values.
+    override suspend fun signInWithGoogle(idToken: String, nonce: String) = startingSession {
+        asAuthFailure {
+            auth.signInWith(IDToken) {
+                this.idToken = idToken
+                provider = Google
+                this.nonce = nonce
+            }
+        }
+    }
+
+    override suspend fun completeSignIn(code: String) = startingSession {
+        asAuthFailure {
+            auth.exchangeCodeForSession(code)
+        }
     }
 
     override suspend fun signOut() {
@@ -78,20 +94,35 @@ class SupabaseAuthRepository @Inject constructor(
             // Offline: the server session simply expires, but this device must be signed out now.
             auth.clearSession()
         }
+        googleIdTokens.clearState()
     }
 
     override suspend fun clearLocalSession() {
         auth.clearSession()
+        googleIdTokens.clearState()
     }
 
     override suspend fun requestPasswordReset(email: String) = asAuthFailure {
         auth.resetPasswordForEmail(email, AUTH_RECOVERY_URL)
     }
 
-    override suspend fun exchangeRecoveryCode(code: String) = asAuthFailure(Throwable::toRecoveryError) {
-        // Saved like any session: setting the new password needs it, and so does what follows.
-        auth.exchangeCodeForSession(code, true)
-        Unit
+    override suspend fun exchangeRecoveryCode(code: String) = startingSession {
+        asAuthFailure(Throwable::toRecoveryError) {
+            // Saved like any session: setting the new password needs it, and so does what follows.
+            auth.exchangeCodeForSession(code, true)
+        }
+    }
+
+    // Exchanges that start a session run one at a time. A native Google sign-in finishes whenever
+    // the user picks an account, so a link may be exchanged meanwhile, or arrive late; whichever
+    // comes second must not replace the first one's session, least of all a recovery's, whose new
+    // password would then go to another account. A confirmation link refused this way loses
+    // nothing: the email was confirmed before the link reached the app.
+    private val sessionStart = Mutex()
+
+    private suspend fun startingSession(block: suspend () -> Unit) = sessionStart.withLock {
+        if (auth.currentSessionOrNull() != null) throw AuthException(AuthError.SIGNED_IN_ALREADY)
+        block()
     }
 
     override suspend fun setNewPassword(password: String) = asAuthFailure(Throwable::toRecoveryError) {

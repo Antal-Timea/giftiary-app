@@ -82,6 +82,29 @@ class SaveWishUseCasesTest {
     }
 
     @Test
+    fun `a product link is stored trimmed but otherwise exactly as written`() = runTest {
+        val list = wishlist("Birthday").also { repository.givenWishlists(it) }
+        val link = "https://shop.example.com/p/lamp?colour=brass&size=small#reviews"
+
+        assertEquals(SaveWishResult.SAVED, saveWish.add(list.id, WishInput("Lamp", "", null, "  $link\n", null)))
+
+        assertEquals(link, repository.currentWishes.single().productUrl)
+    }
+
+    @Test
+    fun `a product link that is not a web address is refused, adding or editing, and nothing changes`() = runTest {
+        val list = wishlist("Birthday").also { repository.givenWishlists(it) }
+        val lamp = wish(list.id, "Lamp", productUrl = "https://example.com/lamp").also { repository.givenWishes(it) }
+
+        listOf("example.com/lamp", "not a link", "javascript:alert(1)", "file:///sdcard/a.html", "intent://x#Intent;end").forEach { url ->
+            assertEquals(url, SaveWishResult.INVALID_PRODUCT_URL, saveWish.add(list.id, WishInput("Mug", "", null, url, null)))
+            assertEquals(url, SaveWishResult.INVALID_PRODUCT_URL, saveWish.update(lamp.id, WishInput("Brass lamp", "", null, url, null)))
+        }
+
+        assertEquals(listOf(lamp), repository.currentWishes)
+    }
+
+    @Test
     fun `a new wish names the photo it is saved with`() = runTest {
         val list = wishlist("Birthday").also { repository.givenWishlists(it) }
         val photo = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/00000000-0000-4000-8000-000000000002.jpg"

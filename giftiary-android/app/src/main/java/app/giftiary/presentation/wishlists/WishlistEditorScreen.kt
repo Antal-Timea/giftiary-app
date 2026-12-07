@@ -47,6 +47,7 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -76,7 +77,7 @@ fun WishlistEditorScreen(
     WishlistEditorScreen(
         state = state,
         actions = WishlistEditorActions(
-            onBack = onClose,
+            onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onClose),
             onNameChange = viewModel::onNameChange,
             onPersonChange = viewModel::onPersonChange,
             onSave = viewModel::save,
@@ -165,8 +166,8 @@ private fun WishlistForm(state: WishlistEditorUiState, actions: WishlistEditorAc
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
             .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
     ) {

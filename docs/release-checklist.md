@@ -87,14 +87,24 @@ Check on every release build:
         whose authorised redirect URI is the project's Supabase callback
         `https://<project-ref>.supabase.co/auth/v1/callback`; its client ID and secret entered in
         Supabase → Auth → Providers → Google (in the dashboard only, never in Git or chat).
+  - [ ] Google signs in natively (Credential Manager) from 0.1.0-beta.8: the app
+        asks Google for an ID token for the Web client ID in `app/build.gradle.kts`
+        (`GOOGLE_SERVER_CLIENT_ID`) and Supabase verifies it. That needs, in the same Google Cloud
+        project, an **Android** OAuth client for package `app.giftiary` with the SHA-1 of the
+        **Play app signing** key (Play Console → App integrity), and another for the upload or
+        debug key a directly installed build is signed with. In Supabase → Auth → Providers →
+        Google, "Client IDs" must include the Web client ID, and "Skip nonce checks" stays **off**.
+        Keep the Web client's secret and redirect URI as they are: builds up to 0.1.0-beta.7 still
+        sign in with Google in the browser.
   - [ ] Facebook: a Meta app with Facebook Login whose valid OAuth redirect URI is the same
         Supabase callback; privacy policy URL, data deletion instructions URL, category and icon
         set; app **Live**; `email` and `public_profile` only. App ID and secret entered in
         Supabase → Auth → Providers → Facebook.
+        Builds after 0.1.0-beta.6 also show the button only while the remote flag
+        `facebook_login_enabled` is on (`docs/operations/feature-flags.md`).
   - [ ] Manual identity linking stays off; "Confirm email" is **on** (needed for safe linking of
         the same email).
-  - [ ] No Android OAuth client, SHA-1 fingerprint or Facebook key hash is needed: the browser
-        flow does not use them.
+  - [ ] No Facebook key hash is needed: Facebook's browser flow does not use one.
 
 ### Build
 
@@ -155,7 +165,7 @@ device (notification permission) and one older device.
 
 #### Sign-in providers (only those enabled for this build)
 
-Use dedicated test accounts at Google and Facebook. Run O1–O11 on the release (R8) build.
+Use dedicated test accounts at Google and Facebook. Run O1–O16 on the release (R8) build.
 
 | # | Area | Steps | Expected |
 |---|---|---|---|
@@ -164,13 +174,17 @@ Use dedicated test accounts at Google and Facebook. Run O1–O11 on the release 
 | O3 | Unconfirmed squatter | Sign up with email/password on a test address, do **not** confirm; then Continue with Google with that address | The Google sign-in works; the unconfirmed password never gives access `[VERIFY]` |
 | O4 | Facebook, new | Continue with Facebook with an account that has an email | Account created |
 | O5 | Facebook without email | A Facebook account registered by phone, if available | A separate account; nothing breaks |
-| O6 | Cancel at the provider | Deny consent / cancel on the provider page | "Sign-in was cancelled." `[VERIFY the error Supabase returns]` |
-| O7 | Close the tab | Open a provider, close the Custom Tab or press Back | Back on sign-in, no progress, buttons usable; tapping again works |
-| O8 | Double tap | Tap a provider button twice quickly | One tab opens |
-| O9 | Offline | Airplane mode after the provider page, before returning | Network error; retry works after reconnecting |
+| O6 | Cancel at the provider | Facebook: deny consent / cancel on the provider page. Google: dismiss the account sheet (Back or swipe down) | "Sign-in was cancelled."; no browser opens for Google; tapping again works `[VERIFY the error Supabase returns]` |
+| O7 | Close the tab | Open Facebook, close the Custom Tab or press Back | Back on sign-in, no progress, buttons usable; tapping again works |
+| O8 | Double tap | Tap a provider button twice quickly | One tab or one Google sheet opens |
+| O9 | Offline | Facebook: airplane mode after the provider page, before returning. Google: choose the account in airplane mode | Network error; retry works after reconnecting |
 | O10 | Join + provider | B opens an invite link signed out, then Continue with Google | Join notice, then the shared list |
-| O11 | Switch account | Sign out, Continue with Google | Google's account chooser appears; another account opens without the first one's data |
-| O12 | Process death | "Don't keep activities" on; Continue with Google; finish on the provider page | Signed in; a pending invite is lost by design (open the link again) |
+| O11 | Switch account | Sign out, Continue with Google | The Google sheet offers every account again (not a silent sign-in to the last one); another account opens without the first one's data |
+| O12 | Process death / rotation | Facebook: "Don't keep activities" on, finish on the provider page. Google: rotate while the sheet is open, then choose an account; then once more with "Don't keep activities" on | Signed in (Google after rotation too); a pending invite is lost by design after process death (open the link again). Google with "Don't keep activities": back on sign-in, no error, tapping again works |
+| O13 | Google on the Play build | Install the Play-distributed build (app signing key) and Continue with Google | The sheet lists the device's accounts and signing in works. A "developer console is not set up correctly" error means the Android OAuth client lacks the Play app-signing SHA-1 |
+| O14 | Existing Google user | A tester who signed in with Google on 0.1.0-beta.7 or earlier (browser) updates and signs in natively | Same Supabase user (Auth → Users: no new row, same UUID, last sign-in updated); all their data is there |
+| O15 | Older builds | After the Supabase change, sign in with Google on a 0.1.0-beta.7 install | The browser flow still works |
+| O16 | Recovery link vs Google | Signed out: open the Google sheet, open a password-reset email link from the notification shade, return and choose an account | Only one account ends up signed in; a new password, if set, goes to the account the link was for |
 
 Record the device, Android version, build and result of each row.
 
@@ -208,10 +222,11 @@ All of Gate A passed on the build to upload, then:
       That URL is entered in Play Console as the Data safety deletion resource. Still to do: the
       Meta data deletion instructions URL if Facebook sign-in ships.
 - [ ] **Privacy policy (human):** the canonical texts are `docs/legal/privacy-policy-hu.md` and
-      `docs/legal/privacy-policy-en.md`, effective 12 November 2026 (F6: device proofs and the F5
-      other-device removal). Published byte-identically at https://giftiary.app/privacy/ (linked
-      from Settings) by website PR #9 (`Antal-Timea/giftiary-website` master `a675918`), live since
-      12 November 2026. Still to do: enter the URL in Play Console.
+      `docs/legal/privacy-policy-en.md`, effective 30 November 2026 (native Google sign-in from
+      0.1.0-beta.8; earlier versions: 12 November, device proofs and the F5 other-device removal,
+      website PR #9 `a675918`; 18 November, photo access, website PR #16 `8c9aa07`). Published
+      byte-identically at https://giftiary.app/privacy/ (linked from Settings) by website PR #17.
+      Still to do: enter the URL in Play Console.
       (`docs/legal/privacy-policy-draft.md` is superseded; it is only the evidence behind them.)
 - [x] **Data safety (human):** completed in Play Console (App content), confirmed by the owner on
       13 November 2026. Collected: Name (optional), Email address and User IDs (required), each for
@@ -223,8 +238,9 @@ All of Gate A passed on the build to upload, then:
       On 14 November 2026 the owner added Device or other IDs (the F5 device proof: collected,
       not shared, not ephemeral, required; app functionality and account management) and
       submitted the corrected declaration for review; Google's review is not recorded yet.
-      Declaration and answer sheet: `docs/legal/data-safety-draft.md`. This is the App content
-      declaration only, not a submission for production review.
+      Declaration and answer sheet: `docs/legal/data-safety-draft.md` (re-checked on 30 November
+      2026 for native Google sign-in: no answer change, open uncertainty noted). This is the App
+      content declaration only, not a submission for production review.
 - [x] **Privacy texts after F5 (human):** the 12 November policy and the account-deletion page
       changes in `docs/legal/account-deletion-page-f5-update.md` were published together in website
       PR #9 (`a675918`), deployed by the owner on 12 November 2026. Evidence: the reviewer's F6

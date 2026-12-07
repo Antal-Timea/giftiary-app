@@ -280,4 +280,20 @@ class EditProfileViewModelTest {
     private companion object {
         const val OLD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/10000000-0000-4000-8000-000000000009.jpg"
     }
+
+    @Test
+    fun `only a typed name that is not the saved one is unsaved`() = runTest {
+        profiles.name = "Anna"
+        val viewModel = viewModel()
+        assertFalse(viewModel.state.value.hasUnsavedChanges)
+
+        viewModel.onNameChange(" Anna ")
+        assertFalse("saved trimmed, so the same name", viewModel.state.value.hasUnsavedChanges)
+
+        viewModel.onNameChange("Anna K.")
+        assertTrue(viewModel.state.value.hasUnsavedChanges)
+
+        viewModel.onSave()
+        assertFalse(viewModel.state.value.hasUnsavedChanges)
+    }
 }

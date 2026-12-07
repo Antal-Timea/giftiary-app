@@ -102,5 +102,16 @@ internal fun sectionNavOptions(startDestinationId: Int): NavOptions = navOptions
     restoreState = true
 }
 
-internal fun NavController.navigateToSection(section: AppSection) =
+/**
+ * A tap on a section lands in that section. Home is the start destination beneath every stack, so
+ * the pages above it are saved as Home's own when another section opens, whichever section they
+ * belong to: a person opened over Home, say. Restored, those pages are dropped again, or Home would
+ * show that person (perhaps since deleted) on every tap and never Home itself. A section's own
+ * pages come back as they were left.
+ */
+internal fun NavController.navigateToSection(section: AppSection) {
     navigate(section.root, sectionNavOptions(graph.findStartDestination().id))
+    while (currentDestination?.section() != section && previousBackStackEntry != null) {
+        popBackStack()
+    }
+}

@@ -45,6 +45,7 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.presentation.theme.GiftiaryType
@@ -61,7 +62,7 @@ fun OccasionEditorScreen(
     OccasionEditorScreen(
         state = state,
         actions = OccasionEditorActions(
-            onBack = onClose,
+            onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onClose),
             onTypeChange = viewModel::onTypeChange,
             onTitleChange = viewModel::onTitleChange,
             onDayChange = viewModel::onDayChange,
@@ -156,8 +157,8 @@ private fun OccasionForm(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
             .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
     ) {

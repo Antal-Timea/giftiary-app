@@ -49,6 +49,34 @@ class SaveGiftIdeaUseCaseTest {
     }
 
     @Test
+    fun `a web link is stored trimmed but otherwise as typed`() = runTest {
+        val link = "http://árukereső.hu/sal?szin=zold#meret"
+        saveGiftIdea.add(scarfForAnna.copy(productUrl = " $link  "))
+
+        assertEquals(link, repository.lastSaved!!.productUrl)
+    }
+
+    @Test
+    fun `a link that is not a web address is refused when adding and when editing`() = runTest {
+        saveGiftIdea.add(scarfForAnna)
+        val existing = repository.currentIdeas.single()
+        val untouched = FakeGiftIdeaRepository().apply {
+            people[anna.id] = anna
+            givenIdeas(existing)
+        }
+        val save = SaveGiftIdeaUseCase(untouched)
+
+        listOf("bolt.hu/sal", "intent://scan#Intent;end", "content://media/1", "https://").forEach { link ->
+            val added = save.add(scarfForAnna.copy(productUrl = link))
+            val updated = save.update(existing.idea.id, scarfForAnna.copy(productUrl = link))
+
+            assertEquals(link, SaveGiftIdeaResult.Invalid(setOf(GiftIdeaInputError.PRODUCT_URL_INVALID)), added)
+            assertEquals(link, SaveGiftIdeaResult.Invalid(setOf(GiftIdeaInputError.PRODUCT_URL_INVALID)), updated)
+        }
+        assertNull(untouched.lastSaved)
+    }
+
+    @Test
     fun `the chosen status is kept`() = runTest {
         saveGiftIdea.add(scarfForAnna.copy(status = GiftIdeaStatus.PURCHASED))
 

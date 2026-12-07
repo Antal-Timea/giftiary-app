@@ -220,7 +220,20 @@ data class EditProfileUiState(
     val retry: AvatarChange? = null,
     /** Shown once. */
     val avatarMessage: AvatarMessage? = null,
-)
+) {
+    /**
+     * The typed name is not the saved one. The avatar is not part of it: each change to it is
+     * saved straight away.
+     */
+    val hasUnsavedChanges: Boolean
+        get() {
+            val loaded = profile as? ProfileContent.Loaded ?: return false
+            return when (val typed = normalizeDisplayName(nameInput)) {
+                DisplayNameInput.HasControlCharacters -> true
+                is DisplayNameInput.Valid -> typed.name != loaded.saved
+            }
+        }
+}
 
 sealed interface AvatarChange {
     /** [path] is the picture still on this device, kept for a retry until the server has it. */

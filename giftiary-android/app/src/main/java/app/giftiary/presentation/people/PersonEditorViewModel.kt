@@ -42,6 +42,7 @@ class PersonEditorViewModel @AssistedInject constructor(
         PersonEditorUiState(
             isNewPerson = personId == null,
             status = if (personId == null) EditorStatus.EDITING else EditorStatus.LOADING,
+            pristine = if (personId == null) PersonForm(name = "", relationship = "", photoPath = null) else null,
         ),
     )
     val uiState: StateFlow<PersonEditorUiState> = _uiState.asStateFlow()
@@ -204,7 +205,7 @@ class PersonEditorViewModel @AssistedInject constructor(
                             relationship = person.relationship.orEmpty(),
                             photoPath = person.photoPath,
                             savedPhotoPath = person.photoPath,
-                        )
+                        ).let { loaded -> loaded.copy(pristine = loaded.form) }
                     }
                 }
                 person?.photoPath?.let { path ->
@@ -250,10 +251,20 @@ data class PersonEditorUiState(
     val confirmingDelete: Boolean = false,
     val isDeleting: Boolean = false,
     val deleteFailed: Boolean = false,
+    /** The form as the editor opened, against which unsaved changes are told. */
+    val pristine: PersonForm? = null,
 ) {
     /** A save or delete is in progress; further ones are ignored. */
     val isBusy: Boolean get() = isSaving || isDeleting
+
+    val form: PersonForm get() = PersonForm(name.trim(), relationship.trim(), photoPath)
+
+    /** Something entered differs from how the editor opened and is not saved yet. */
+    val hasUnsavedChanges: Boolean get() = status == EditorStatus.EDITING && pristine != null && form != pristine
 }
+
+/** What the person editor changes, as it would be saved. */
+data class PersonForm(val name: String, val relationship: String, val photoPath: String?)
 
 enum class PersonPhotoError {
     UNREADABLE,

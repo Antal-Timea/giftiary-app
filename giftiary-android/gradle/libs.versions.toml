@@ -16,6 +16,9 @@ kotlinxSerialization = "1.11.0"
 supabase = "3.8.0"
 # Custom Tabs for provider sign-in; the version auth-kt 3.8.0 already brings in.
 browser = "1.10.0"
+# Native Sign in with Google: Credential Manager, its Play services provider, and the Google ID token credential.
+credentials = "1.6.0"
+googleid = "1.2.1"
 # The Ktor version supabase-kt 3.8.0 is built against.
 ktor = "3.5.1"
 junit = "4.13.2"
@@ -28,6 +31,9 @@ androidx-activity-compose = { group = "androidx.activity", name = "activity-comp
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
 androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }

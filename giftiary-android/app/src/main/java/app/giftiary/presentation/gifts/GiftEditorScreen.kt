@@ -64,6 +64,7 @@ import app.giftiary.presentation.components.WidthClass
 import app.giftiary.presentation.components.arrow
 import app.giftiary.presentation.components.giftiaryReadableWidth
 import app.giftiary.presentation.components.giftiaryWideWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.occasions.occasionTitle
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
@@ -92,7 +93,7 @@ fun GiftEditorScreen(
     GiftEditorScreen(
         state = state,
         actions = GiftEditorActions(
-            onBack = onClose,
+            onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onClose),
             onOpenPeople = onOpenPeople,
             onAddPerson = onAddPerson,
             onDirectionChange = viewModel::onDirectionChange,
@@ -238,8 +239,8 @@ private fun GiftForm(
     var personQuery by rememberSaveable { mutableStateOf("") }
     // A lone message and button stay one column even on a wide window.
     val twoColumns = widthClass == WidthClass.EXPANDED && !state.needsPerson
-    // A price error is in the details: they open so it can be seen.
-    val showDetails = twoColumns || detailsShown || state.priceError != null
+    // Price and link errors are in the details: they open so the error can be seen.
+    val showDetails = twoColumns || detailsShown || state.priceError != null || GiftInputError.PRODUCT_URL_INVALID in state.errors
 
     GiftPhotoSources(
         onPick = actions.onPhotoPicked,
@@ -265,8 +266,8 @@ private fun GiftForm(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .then(if (twoColumns) Modifier.giftiaryWideWidth() else Modifier.giftiaryReadableWidth())
                 .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
         ) {
@@ -444,6 +445,7 @@ private fun GiftDetails(state: GiftEditorUiState, actions: GiftEditorActions, on
             label = stringResource(R.string.gift_product_url),
             modifier = Modifier.fillMaxWidth(),
             placeholder = stringResource(R.string.gift_product_url_placeholder),
+            errorMessage = if (GiftInputError.PRODUCT_URL_INVALID in state.errors) stringResource(R.string.product_url_invalid) else null,
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             leadingIcon = painterResource(R.drawable.ic_link),

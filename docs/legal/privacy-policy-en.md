@@ -1,6 +1,6 @@
 # Giftiary – Privacy Policy
 
-**Effective date:** 18 November 2026
+**Effective date:** 30 November 2026
 
 This policy explains how the Giftiary Android app and its service handle personal data. A Hungarian version with the same content is also available.
 
@@ -32,13 +32,18 @@ Giftiary is operated by a private individual. No data protection officer is requ
 
 ### 3.2. Signing in with Google or Facebook (optional)
 
-If you choose "Continue with Google" or "Continue with Facebook", you sign in on the provider's own page in a browser; we never see your Google or Facebook password. Our authentication system receives from the provider, and stores with your account:
+You can also sign in with your Google or Facebook account. We never see your Google or Facebook password.
+
+- **Google:** if you choose "Continue with Google", Android shows Google's own account selection (Sign in with Google, through Android's Credential Manager and Google Play services on your device), without a browser. The app does not see which Google accounts are on the device, only the account you choose. For that account Google gives the app a signed, short-lived ID token. The app sends it directly to our authentication system together with a random one-time value (nonce) made for this sign-in; the authentication system checks that Google signed the token, that it was issued for Giftiary and that it belongs to this sign-in, and then signs you in. The app does not store or log the ID token or the nonce. (App versions before 0.1.0-beta.8 open Google's sign-in page in a browser instead.)
+- **Facebook:** if you choose "Continue with Facebook", you sign in on Facebook's own page in a browser.
+
+From the provider (for Google, from the ID token), our authentication system receives, and stores with your account:
 
 - your email address (if the provider shares it) and whether it is verified;
 - the name you use with the provider and a link (URL) to your profile picture;
 - your account ID at the provider.
 
-We request only basic sign-in access (email and basic profile). Giftiary does **not display or use** the name or picture received from the provider, and does not fill your display name with it. We have no access to your other Google or Facebook data, and the app contains no Google or Facebook SDK.
+We request only basic sign-in access (email and basic profile). Giftiary does **not display or use** the name or picture received from the provider, and does not fill your display name with it. We have no access to your other Google or Facebook data. For Google sign-in, the app contains Google's sign-in components (Android Credential Manager and Google's Sign in with Google library, which work through Google Play services on your device); they are used only when you choose Google sign-in. The app contains no Facebook SDK.
 
 If you already have a Giftiary account with the same verified email address, the authentication provider may link the Google or Facebook sign-in to that existing account.
 
@@ -151,12 +156,12 @@ If you turn reminders on, the app builds the notification about upcoming occasio
 
 We do not sell your data or share it with third parties for advertising or marketing. We use the following providers to run the service:
 
-- **Supabase** (Supabase, Inc.): authentication (user accounts, sign-in, handling Google and Facebook sign-in), database and file storage (gift, gift idea, person, wish and profile photos). Our project runs in a data centre in the European Union, in Frankfurt (eu-central-1). Supabase may use further subprocessors (for example a cloud infrastructure provider). Privacy policy: https://supabase.com/privacy
+- **Supabase** (Supabase, Inc.): authentication (user accounts, sign-in, verifying Google sign-in and handling Facebook sign-in), database and file storage (gift, gift idea, person, wish and profile photos). Our project runs in a data centre in the European Union, in Frankfurt (eu-central-1). Supabase may use further subprocessors (for example a cloud infrastructure provider). Privacy policy: https://supabase.com/privacy
 - **Resend**: delivery of confirmation and password-reset emails, as the authentication system's custom SMTP provider, and of invitation emails to invited email addresses. Privacy policy: https://resend.com/legal/privacy-policy
 - **Porkbun**: the mailbox provider for support@giftiary.app, receiving and storing the privacy and support enquiries sent to that address.
 - **Google**: distributing the app on Google Play.
 
-**Independent controllers:** if you sign in with Google or Facebook, Google or Meta handles that sign-in under its own privacy policy (https://policies.google.com/privacy, https://www.facebook.com/privacy/policy). Android backup and Google Play are operated by Google under its own terms.
+**Independent controllers:** if you sign in with Google or Facebook, Google (with your Google account and Google Play services on your device) or Meta handles that sign-in under its own privacy policy (https://policies.google.com/privacy, https://www.facebook.com/privacy/policy). Android backup and Google Play are operated by Google under its own terms.
 
 We may disclose data to authorities where the law requires it.
 

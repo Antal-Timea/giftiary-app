@@ -1,6 +1,7 @@
 package app.giftiary
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,6 +42,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The bottom bar, and every screen without it, paint their own surface behind the system
+        // navigation bar; the system's three-button scrim only laid a lighter band over that.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             GiftiaryTheme {

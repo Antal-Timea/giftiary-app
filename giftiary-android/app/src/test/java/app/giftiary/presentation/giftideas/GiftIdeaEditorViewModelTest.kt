@@ -140,6 +140,52 @@ class GiftIdeaEditorViewModelTest {
     }
 
     @Test
+    fun `an invalid link is refused with every value kept, and fixing it saves`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onRecipientChange(anna)
+        viewModel.onNameChange("Scarf")
+        viewModel.onEstimatedPriceChange("9990")
+        viewModel.onNoteChange("Green")
+        viewModel.onProductUrlChange("javascript:alert(1)")
+
+        viewModel.save()
+
+        val refused = viewModel.uiState.value
+        assertEquals(setOf(GiftIdeaInputError.PRODUCT_URL_INVALID), refused.errors)
+        assertEquals(GiftIdeaEditorStatus.EDITING, refused.status)
+        assertEquals(
+            listOf("Scarf", "9990", "Green", "javascript:alert(1)"),
+            listOf(refused.name, refused.estimatedPrice, refused.note, refused.productUrl),
+        )
+        assertNull(ideas.lastSaved)
+
+        viewModel.onProductUrlChange("http://bolt.hu/sal?szin=zold#meret")
+        assertEquals(emptySet<GiftIdeaInputError>(), viewModel.uiState.value.errors)
+        viewModel.save()
+
+        assertEquals(GiftIdeaEditorStatus.CLOSED, viewModel.uiState.value.status)
+        assertEquals("http://bolt.hu/sal?szin=zold#meret", ideas.lastSaved!!.productUrl)
+    }
+
+    @Test
+    fun `an idea stored with an invalid link must have it fixed or cleared to be saved`() = runTest {
+        val scarf = ideaEntry(ideaDetails(anna).copy(productUrl = "bolt.hu/sal"), anna)
+        ideas.givenIdeas(scarf)
+        val viewModel = viewModel(GiftIdeaEditorTarget.Existing(scarf.idea.id))
+        assertEquals("bolt.hu/sal", viewModel.uiState.value.productUrl)
+
+        viewModel.save()
+        assertEquals(setOf(GiftIdeaInputError.PRODUCT_URL_INVALID), viewModel.uiState.value.errors)
+        assertNull(ideas.lastSaved)
+
+        viewModel.onProductUrlChange("   ")
+        viewModel.save()
+
+        assertEquals(GiftIdeaEditorStatus.CLOSED, viewModel.uiState.value.status)
+        assertNull(ideas.lastSaved!!.productUrl)
+    }
+
+    @Test
     fun `an idea whose recipient was deleted can still be edited and keeps them`() = runTest {
         val scarf = ideaEntry(ideaDetails(anna, estimatedPrice = Money(1250, "EUR")), anna)
         ideas.givenIdeas(scarf)
@@ -536,5 +582,44 @@ class GiftIdeaEditorViewModelTest {
 
         assertEquals(PhotoEdit.Unchanged, ideas.lastSaved!!.photo)
         assertEquals(opened, ideas.getGiftIdea(scarf.idea.id)!!.idea.photoPath)
+    }
+
+    // ---- unsaved changes ----
+
+    @Test
+    fun `a new idea opens unchanged, also when a starting occasion is dropped`() {
+        assertFalse(viewModel(GiftIdeaEditorTarget.New(anna.id, annasBirthday.id)).uiState.value.hasUnsavedChanges)
+
+        val dropped = viewModel(GiftIdeaEditorTarget.New(personId = bela.id, occasionId = annasBirthday.id)).uiState.value
+        assertNull(dropped.occasionId)
+        assertFalse("the editor dropped it, not the user", dropped.hasUnsavedChanges)
+
+        val gone = viewModel(GiftIdeaEditorTarget.New(personId = UUID.randomUUID())).uiState.value
+        assertNull(gone.recipientId)
+        assertFalse(gone.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `an idea is changed by its status, prices or recipient, and saved it is not`() = runTest {
+        val scarf = ideaEntry(ideaDetails(anna, estimatedPrice = Money(10000, "HUF")), anna)
+        ideas.givenIdeas(scarf)
+        val viewModel = viewModel(GiftIdeaEditorTarget.Existing(scarf.idea.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onIdeaStatusChange(GiftIdeaStatus.PLANNED)
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onIdeaStatusChange(GiftIdeaStatus.IDEA)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onRecipientChange(bela)
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onRecipientChange(anna)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onEstimatedPriceChange("12000")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.save()
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
 }

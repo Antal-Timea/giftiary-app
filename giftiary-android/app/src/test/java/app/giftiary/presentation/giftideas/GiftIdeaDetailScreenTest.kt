@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,14 +27,17 @@ import app.giftiary.domain.model.OccasionType
 import app.giftiary.domain.repository.GiftIdeaEntry
 import app.giftiary.presentation.gifts.LoadedPhoto
 import app.giftiary.presentation.theme.GiftiaryTheme
+import app.giftiary.testing.RecordingUriHandler
 import app.giftiary.testing.person
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.util.UUID
@@ -64,26 +69,30 @@ class GiftIdeaDetailScreenTest {
     private val events = mutableListOf<String>()
     private var state by mutableStateOf(GiftIdeaDetailUiState())
     private var shown = false
+    private val opened = mutableListOf<String>()
+    private var uriHandler: UriHandler = RecordingUriHandler(opened)
 
     private fun show(state: GiftIdeaDetailUiState) {
         this.state = state
         if (shown) return
         shown = true
         compose.setContent {
-            GiftiaryTheme {
-                GiftIdeaDetailScreen(
-                    state = this.state,
-                    onBack = { events += "back" },
-                    onEdit = { events += "edit" },
-                    onMarkAsGiven = { events += "given" },
-                    onOpenPerson = { events += "person ${it.name}" },
-                    onStatusChange = { events += "status $it" },
-                    onDeleteRequested = { events += "delete" },
-                    onDeleteConfirmed = { events += "confirm" },
-                    onDeleteDismissed = { events += "dismiss" },
-                    onWriteErrorShown = { events += "error shown" },
-                    onPhotoRetry = { events += "retry photo" },
-                )
+            CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                GiftiaryTheme {
+                    GiftIdeaDetailScreen(
+                        state = this.state,
+                        onBack = { events += "back" },
+                        onEdit = { events += "edit" },
+                        onMarkAsGiven = { events += "given" },
+                        onOpenPerson = { events += "person ${it.name}" },
+                        onStatusChange = { events += "status $it" },
+                        onDeleteRequested = { events += "delete" },
+                        onDeleteConfirmed = { events += "confirm" },
+                        onDeleteDismissed = { events += "dismiss" },
+                        onWriteErrorShown = { events += "error shown" },
+                        onPhotoRetry = { events += "retry photo" },
+                    )
+                }
             }
         }
     }
@@ -241,6 +250,36 @@ class GiftIdeaDetailScreenTest {
         compose.onNodeWithText("https://example.org/headphones", substring = true).assertDoesNotExist()
         compose.onNodeWithText("For Peter").performClick()
         assertEquals(listOf("person Peter"), events)
+    }
+
+    @Test
+    fun `View link opens the stored address as it is`() {
+        val link = "https://example.org/headphones?colour=black#specs"
+        show(idea(url = link))
+
+        compose.onNodeWithText("View link").performClick()
+
+        assertEquals(listOf(link), opened)
+        assertNull(ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `with no app to open the link, View link says so`() {
+        uriHandler = RecordingUriHandler(opened) { IllegalArgumentException("Can't open") }
+        show(idea())
+
+        compose.onNodeWithText("View link").performClick()
+
+        assertEquals("No app on this device can open this link.", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `a stored link that is not a web address offers nothing to tap`() {
+        listOf("example.org/headphones", "javascript:alert(1)", "https://exa mple.org").forEach { legacy ->
+            show(idea(url = legacy))
+            listOf("Product link", "View link").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+            compose.onNodeWithText("For Peter").assertExists()
+        }
     }
 
     @Test

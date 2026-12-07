@@ -353,4 +353,39 @@ class OccasionEditorViewModelTest {
         assertNull(OccasionEditorTarget.newFor("not-a-uuid"))
         assertNull(OccasionEditorTarget.newFor(""))
     }
+
+    // ---- unsaved changes ----
+
+    @Test
+    fun `a new occasion is changed by a date or type, and a hidden title does not count`() {
+        val viewModel = viewModel()
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onDayChange("12")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        viewModel.onDayChange("")
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onTypeChange(OccasionType.CUSTOM)
+        viewModel.onTitleChange("Graduation")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onTypeChange(OccasionType.BIRTHDAY)
+        assertFalse("the title is no longer part of a birthday", viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `an edited occasion is changed only until it is saved`() = runTest {
+        val stored = occasion(personId, OccasionDetails(OccasionType.BIRTHDAY, null, 12, 3, 1990, true))
+        repository.givenOccasions(stored)
+        val viewModel = viewModel(OccasionEditorTarget.Existing(stored.id))
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onYearChange("")
+        assertTrue("an unknown year differs from 1990", viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.save()
+        assertEquals(OccasionEditorStatus.CLOSED, viewModel.uiState.value.status)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
 }

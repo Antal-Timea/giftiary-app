@@ -36,6 +36,7 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.RowChevron
 import app.giftiary.presentation.components.RowSupportingText
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -85,7 +86,7 @@ fun OwnOccasionsScreen(
             } else {
                 LazyColumn(
                     modifier = contentModifier.fillMaxSize().giftiaryReadableWidth(),
-                    contentPadding = PaddingValues(bottom = GiftiarySpacing.xxl),
+                    contentPadding = PaddingValues(bottom = GiftiarySpacing.xxl + LocalNavigationBarOverhang.current),
                 ) {
                     item { OwnOccasionsHeader(onBack = onBack, onAddOccasion = onAddOccasion) }
                     items(content.occasions, key = { it.id }) { occasion ->

@@ -60,6 +60,7 @@ import app.giftiary.presentation.components.MessageContent
 import app.giftiary.presentation.components.arrow
 import app.giftiary.presentation.components.directionColor
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.navigation.hasNavigationRail
 import app.giftiary.presentation.occasions.occasionTitle
 import app.giftiary.presentation.theme.GiftiaryShapes
@@ -159,7 +160,7 @@ private fun HistoryList(
         modifier = modifier
             .fillMaxSize()
             .giftiaryReadableWidth(),
-        contentPadding = PaddingValues(bottom = bottomClearance),
+        contentPadding = PaddingValues(bottom = bottomClearance + LocalNavigationBarOverhang.current),
     ) {
         item { HistoryHeader() }
         item {

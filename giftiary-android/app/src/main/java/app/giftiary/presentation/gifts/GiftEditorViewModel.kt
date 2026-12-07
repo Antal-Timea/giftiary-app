@@ -117,7 +117,7 @@ class GiftEditorViewModel @AssistedInject constructor(
     }
 
     fun onProductUrlChange(url: String) {
-        _uiState.update { it.copy(productUrl = url) }
+        _uiState.update { it.copy(productUrl = url, errors = it.errors - GiftInputError.PRODUCT_URL_INVALID) }
     }
 
     fun onNoteChange(note: String) {
@@ -305,7 +305,7 @@ class GiftEditorViewModel @AssistedInject constructor(
                 direction = target.direction ?: GiftDirection.GIVEN,
                 personId = target.personId,
                 givenAt = today,
-            )
+            ).let { it.copy(pristine = it.form) }
             is GiftEditorTarget.Existing -> GiftEditorUiState(isNew = false, status = GiftEditorStatus.LOADING, givenAt = today)
         }
     }
@@ -319,11 +319,14 @@ class GiftEditorViewModel @AssistedInject constructor(
 
         fun GiftEditorUiState.withActivePeople(people: List<Person>): GiftEditorUiState {
             val selectedIsKnown = personId == null || people.any { it.id == personId } || historicalPerson?.id == personId
+            val keptPersonId = if (selectedIsKnown || status == GiftEditorStatus.LOADING) personId else null
             return copy(
                 activePeople = people,
                 peopleLoaded = true,
                 // A preselected person who is gone or not the user's is dropped rather than shown blank.
-                personId = if (selectedIsKnown || status == GiftEditorStatus.LOADING) personId else null,
+                personId = keptPersonId,
+                // Dropped by the editor, not changed by the user.
+                pristine = if (pristine?.personId == personId) pristine?.copy(personId = keptPersonId) else pristine,
             )
         }
 
@@ -346,7 +349,7 @@ class GiftEditorViewModel @AssistedInject constructor(
                 productUrl = gift.productUrl.orEmpty(),
                 note = gift.note.orEmpty(),
                 photoPath = gift.photoPath,
-            )
+            ).let { it.copy(pristine = it.form) }
         }
 
         fun GiftEditorUiState.toInput(price: Money?): GiftInput {
@@ -412,7 +415,28 @@ data class GiftEditorUiState(
     /** A picked image is being prepared. */
     val photoBusy: Boolean = false,
     val photoError: GiftPhotoError? = null,
+    /** The form as the editor opened, against which unsaved changes are told. */
+    val pristine: GiftForm? = null,
 ) {
+    val form: GiftForm
+        get() = GiftForm(
+            direction = direction,
+            personId = personId,
+            otherParticipantId = otherParticipantId,
+            occasionId = occasionId,
+            name = name.trim(),
+            givenAt = givenAt,
+            price = price.trim(),
+            currencyCode = currencyCode,
+            productUrl = productUrl.trim(),
+            note = note.trim(),
+            photoPath = photoPath,
+        )
+
+    /** Something entered differs from how the editor opened and is not saved yet. */
+    val hasUnsavedChanges: Boolean
+        get() = status == GiftEditorStatus.EDITING && pristine != null && form != pristine
+
     /** Active people, plus the gift's original person while it stays selected, even if deleted. */
     val personOptions: List<Person>
         get() = personChoices(activePeople, historicalPerson, personId)
@@ -464,3 +488,18 @@ enum class GiftWriteError {
 
     DELETE_FAILED,
 }
+
+/** What the gift editor changes, as it would be saved. */
+data class GiftForm(
+    val direction: GiftDirection,
+    val personId: UUID?,
+    val otherParticipantId: UUID?,
+    val occasionId: UUID?,
+    val name: String,
+    val givenAt: LocalDate,
+    val price: String,
+    val currencyCode: String,
+    val productUrl: String,
+    val note: String,
+    val photoPath: String?,
+)

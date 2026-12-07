@@ -316,4 +316,53 @@ class PersonEditorViewModelTest {
 
     private fun storedPhoto(): String =
         "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/20000000-0000-4000-8000-000000000001.jpg".also { photos.stored[it] = byteArrayOf(1, 2) }
+
+    // ---- unsaved changes ----
+
+    @Test
+    fun `a new person counts as changed once anything is entered, and not once it is undone`() = runTest {
+        val viewModel = viewModel()
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onRelationshipChange("Sister")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onRelationshipChange("  ")
+        assertFalse("blank is how it opened", viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onPhotoPicked("content://picked")
+        assertTrue("a photo alone is a change", viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `an edited person is changed only while it differs from what is stored`() = runTest {
+        val anna = person("Anna", relationship = "Sister")
+        repository.givenPeople(anna)
+        val viewModel = viewModel(anna.id)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onNameChange("Anna ")
+        assertFalse("surrounding spaces are not saved", viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.onRelationshipChange("Friend")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.save()
+        assertFalse("saved", viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `a person that is gone has nothing unsaved to keep`() = runTest {
+        val anna = person("Anna")
+        repository.givenPeople(anna)
+        val viewModel = viewModel(anna.id)
+        viewModel.onNameChange("Anna K.")
+        repository.givenPeople()
+
+        viewModel.save()
+
+        assertEquals(EditorStatus.NOT_FOUND, viewModel.uiState.value.status)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+        assertFalse(viewModel(UUID.randomUUID()).uiState.value.hasUnsavedChanges)
+    }
 }

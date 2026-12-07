@@ -61,6 +61,7 @@ import app.giftiary.presentation.components.LocalWidthClass
 import app.giftiary.presentation.components.MessageContent
 import app.giftiary.presentation.components.RowChevron
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.navigation.hasNavigationRail
 import app.giftiary.presentation.sharing.InvitationMessage
 import app.giftiary.presentation.sharing.InvitationResponses
@@ -188,7 +189,7 @@ fun WishlistsScreen(
                 modifier = contentModifier
                     .fillMaxSize()
                     .giftiaryReadableWidth(),
-                contentPadding = PaddingValues(bottom = if (showAddButton) GiftiaryAddFabClearance else GiftiarySpacing.xl),
+                contentPadding = PaddingValues(bottom = (if (showAddButton) GiftiaryAddFabClearance else GiftiarySpacing.xl) + LocalNavigationBarOverhang.current),
             ) {
                 item { ListsHeader() }
                 ownLists(content, actions)

@@ -154,6 +154,22 @@ class GiftIdeaEditorScreenTest {
     }
 
     @Test
+    fun `a link error opens the details, sits under the link and keeps what was typed`() {
+        show(adding.copy(name = "Scarf", estimatedPrice = "9990", productUrl = "bolt.hu/sal", errors = setOf(GiftIdeaInputError.PRODUCT_URL_INVALID)))
+
+        assertTopToBottom(listOf("Product link", "bolt.hu/sal", "Enter a web address that starts with https:// or http://.", "Note"))
+        listOf("Scarf", "9990", "Fewer details").forEach { compose.onNodeWithText(it).assertExists() }
+    }
+
+    @Test
+    @Config(qualifiers = "hu-w390dp-h3000dp")
+    fun `the link error is said in Hungarian`() {
+        show(adding.copy(productUrl = "file:///sdcard/a.html", errors = setOf(GiftIdeaInputError.PRODUCT_URL_INVALID)))
+
+        compose.onNodeWithText("Adj meg egy https:// vagy http:// kezdetű webcímet.", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun `adding offers no delete`() {
         show(adding)
 

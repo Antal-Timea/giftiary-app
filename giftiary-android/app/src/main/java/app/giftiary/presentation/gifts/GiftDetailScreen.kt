@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -62,12 +61,14 @@ import app.giftiary.domain.model.Gift
 import app.giftiary.domain.model.GiftDirection
 import app.giftiary.domain.model.Money
 import app.giftiary.domain.model.Person
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.domain.repository.GiftEntry
 import app.giftiary.presentation.components.GiftiaryAvatar
 import app.giftiary.presentation.components.GiftiaryConfirmDialog
 import app.giftiary.presentation.components.GiftiaryDivider
 import app.giftiary.presentation.components.GiftiaryRow
 import app.giftiary.presentation.components.HeroCircleButton
+import app.giftiary.presentation.components.LeaveWhenGone
 import app.giftiary.presentation.components.LoadingContent
 import app.giftiary.presentation.components.MessageContent
 import app.giftiary.presentation.components.PendingSyncStatus
@@ -76,6 +77,8 @@ import app.giftiary.presentation.components.RowSupportingText
 import app.giftiary.presentation.components.arrow
 import app.giftiary.presentation.components.directionColor
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberWebLinkOpener
+import app.giftiary.presentation.navigation.LocalNavigationBarOverhang
 import app.giftiary.presentation.occasions.occasionTitle
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
@@ -95,9 +98,10 @@ fun GiftDetailScreen(
     onOpenPerson: (UUID) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.content) {
-        if (state.content == GiftDetailContent.Deleted) onDeleted()
-    }
+    LeaveWhenGone(
+        gone = state.content == GiftDetailContent.Deleted || state.content == GiftDetailContent.NotFound,
+        leave = onDeleted,
+    )
     GiftDetailScreen(
         state = state,
         onBack = onBack,
@@ -189,7 +193,7 @@ private fun GiftDetailContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
-            .padding(bottom = GiftiarySpacing.xxl),
+            .padding(bottom = GiftiarySpacing.xxl + LocalNavigationBarOverhang.current),
     ) {
         GiftHero(
             entry = entry,
@@ -374,7 +378,7 @@ private fun PersonRow(person: Person, onClick: () -> Unit) {
 @Composable
 private fun GiftFacts(entry: GiftEntry, modifier: Modifier = Modifier) {
     val gift = entry.gift
-    val uriHandler = LocalUriHandler.current
+    val openLink = rememberWebLinkOpener()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -387,15 +391,13 @@ private fun GiftFacts(entry: GiftEntry, modifier: Modifier = Modifier) {
             FactDivider()
             FactRow(icon = R.drawable.ic_price_tag, text = giftPrice(it))
         }
-        gift.productUrl?.let { url ->
+        // A stored link that is not a web address (saved before links were checked) is not offered.
+        gift.productUrl?.takeIf(ProductUrl::isValid)?.let { url ->
             FactDivider()
             FactRow(
                 icon = R.drawable.ic_link,
                 text = url,
-                modifier = Modifier.clickable(onClickLabel = stringResource(R.string.gift_product_url)) {
-                    // A stored link may not be openable (no browser, unusual scheme); that is not an app error.
-                    runCatching { uriHandler.openUri(url) }
-                },
+                modifier = Modifier.clickable(onClickLabel = stringResource(R.string.gift_product_url)) { openLink(url) },
                 link = true,
             )
         }

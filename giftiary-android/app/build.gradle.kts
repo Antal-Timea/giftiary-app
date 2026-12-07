@@ -22,8 +22,8 @@ android {
         applicationId = "app.giftiary"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.1.0-beta.5"
+        versionCode = 9
+        versionName = "0.1.0-beta.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -39,6 +39,13 @@ android {
         // the Supabase provider are set up; anything but "true" leaves its button out.
         buildConfigField("boolean", "AUTH_GOOGLE_ENABLED", providerEnabled("auth.google.enabled").toString())
         buildConfigField("boolean", "AUTH_FACEBOOK_ENABLED", providerEnabled("auth.facebook.enabled").toString())
+        // The Google Cloud project's Web OAuth client: native Sign in with Google asks for ID tokens
+        // issued to it, and the Supabase Google provider accepts them. A public identifier, not a secret.
+        buildConfigField(
+            "String",
+            "GOOGLE_SERVER_CLIENT_ID",
+            "\"484405629385-k03ofb4m6jn92q57i5462i6il68g19pr.apps.googleusercontent.com\"",
+        )
     }
 
     signingConfigs {
@@ -148,6 +155,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

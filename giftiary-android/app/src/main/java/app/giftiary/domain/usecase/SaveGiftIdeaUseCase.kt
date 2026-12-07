@@ -3,6 +3,7 @@ package app.giftiary.domain.usecase
 import app.giftiary.domain.model.GiftIdeaStatus
 import app.giftiary.domain.model.Money
 import app.giftiary.domain.model.PhotoEdit
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.domain.repository.GiftIdeaDetails
 import app.giftiary.domain.repository.GiftIdeaRepository
 import java.util.UUID
@@ -29,6 +30,7 @@ class SaveGiftIdeaUseCase @Inject constructor(
     fun validate(input: GiftIdeaInput): Set<GiftIdeaInputError> = buildSet {
         if (input.name.isBlank()) add(GiftIdeaInputError.NAME_REQUIRED)
         if (input.recipientPersonId == null) add(GiftIdeaInputError.RECIPIENT_REQUIRED)
+        if (input.productUrl.trimToNull()?.let(ProductUrl::isValid) == false) add(GiftIdeaInputError.PRODUCT_URL_INVALID)
     }
 
     private suspend fun withValidInput(
@@ -79,4 +81,5 @@ sealed interface SaveGiftIdeaResult {
 enum class GiftIdeaInputError {
     NAME_REQUIRED,
     RECIPIENT_REQUIRED,
+    PRODUCT_URL_INVALID,
 }

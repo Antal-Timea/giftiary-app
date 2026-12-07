@@ -12,6 +12,8 @@ import app.giftiary.data.auth.ProviderSignInState
 import app.giftiary.domain.repository.AuthError
 import app.giftiary.domain.repository.AuthProvider
 import app.giftiary.testing.FakeAuthRepository
+import app.giftiary.testing.FakeFeatureFlagRemote
+import app.giftiary.testing.FakeGoogleIdTokens
 import app.giftiary.testing.MainDispatcherRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,15 +34,16 @@ class ProviderSignInLaunchTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val auth = FakeAuthRepository()
-    private val providerSignIn = ProviderSignIn(auth, EnabledAuthProviders(setOf(AuthProvider.FACEBOOK)))
+    private val sheet = FakeGoogleIdTokens()
+    private val providerSignIn = ProviderSignIn(auth, EnabledAuthProviders(setOf(AuthProvider.FACEBOOK)), FakeFeatureFlagRemote(ProviderSignIn.FACEBOOK_LOGIN_FLAG), sheet)
     private val viewModel = ProviderSignInViewModel(providerSignIn)
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
     private val page = "https://www.facebook.com/dialog/oauth?state=s"
 
     @Test
     fun `a tap finds the page once and hands it out once`() {
-        viewModel.begin(AuthProvider.FACEBOOK)
-        viewModel.begin(AuthProvider.FACEBOOK)
+        viewModel.begin(AuthProvider.FACEBOOK, activity)
+        viewModel.begin(AuthProvider.FACEBOOK, activity)
 
         assertEquals(listOf(AuthProvider.FACEBOOK), auth.providerUrlCalls)
         val url = viewModel.takePageToOpen()
@@ -51,8 +54,22 @@ class ProviderSignInLaunchTest {
 
     @Test
     fun `a provider this build does not offer is never looked up`() {
-        viewModel.begin(AuthProvider.GOOGLE)
+        viewModel.begin(AuthProvider.GOOGLE, activity)
 
+        assertTrue(auth.providerUrlCalls.isEmpty())
+        assertTrue(sheet.hashedNonces.isEmpty())
+        assertNull(viewModel.takePageToOpen())
+    }
+
+    @Test
+    fun `a Google tap opens Sign in with Google in the app, never a page`() {
+        val google = ProviderSignIn(auth, EnabledAuthProviders(setOf(AuthProvider.GOOGLE)), FakeFeatureFlagRemote(), sheet)
+        val viewModel = ProviderSignInViewModel(google)
+
+        viewModel.begin(AuthProvider.GOOGLE, activity)
+
+        assertEquals(1, sheet.hashedNonces.size)
+        assertEquals(1, auth.googleCalls.size)
         assertTrue(auth.providerUrlCalls.isEmpty())
         assertNull(viewModel.takePageToOpen())
     }
@@ -100,7 +117,7 @@ class ProviderSignInLaunchTest {
 
     @Test
     fun `without a browser nothing opens and the sign-in fails with that reason`() {
-        viewModel.begin(AuthProvider.FACEBOOK)
+        viewModel.begin(AuthProvider.FACEBOOK, activity)
 
         assertFalse(openProviderPage(activity, viewModel.takePageToOpen()!!))
         assertNull(shadowOf(activity).nextStartedActivity)

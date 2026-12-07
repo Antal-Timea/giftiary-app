@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -130,6 +131,23 @@ class WishEditorScreenTest {
     }
 
     @Test
+    fun `an invalid product link is said under the field, which keeps what was typed, and opens the details`() {
+        show(adding.copy(productUrl = "example.com/lamp", showInvalidProductUrl = true))
+
+        compose.onNodeWithText(INVALID_LINK, useUnmergedTree = true).assertExists()
+        assertTrue("the error is under its field", top(INVALID_LINK) > top("example.com/lamp"))
+        compose.onNodeWithText("Save wish").assertIsEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "hu-w390dp-h3000dp")
+    fun `the invalid link error is in Hungarian too`() {
+        show(adding.copy(productUrl = "emag.hu", showInvalidProductUrl = true))
+
+        compose.onNodeWithText("Adj meg egy https:// vagy http:// kezdetű webcímet.", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun `editing keeps delete in the header's options, not beside Save`() {
         show(editing)
 
@@ -186,5 +204,9 @@ class WishEditorScreenTest {
             val bounds = compose.onNodeWithText(it, useUnmergedTree = true).getBoundsInRoot()
             assertTrue("$it fits: ${bounds.right} <= $width", bounds.right <= width)
         }
+    }
+
+    private companion object {
+        const val INVALID_LINK = "Enter a web address that starts with https:// or http://."
     }
 }

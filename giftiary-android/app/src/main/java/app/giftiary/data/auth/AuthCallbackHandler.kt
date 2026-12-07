@@ -35,7 +35,8 @@ class AuthCallbackHandler @Inject constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: AuthException) {
-                        e.error
+                        // Someone is signed in already, e.g. with Google while the link waited: they stay.
+                        e.error.takeUnless { it == AuthError.SIGNED_IN_ALREADY }
                     } catch (_: Exception) {
                         AuthError.UNKNOWN
                     }

@@ -2,11 +2,14 @@ package app.giftiary.presentation.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -16,6 +19,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -26,6 +30,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
 import app.giftiary.R
 import app.giftiary.presentation.components.LocalWidthClass
 import app.giftiary.presentation.theme.GiftiarySpacing
@@ -37,7 +42,12 @@ internal const val NAVIGATION_RAIL_TAG = "navigation_rail"
  * [content] with the app's navigation: on a phone the bottom navigation unit, where [showBar]; on a
  * wide window the navigation rail beside it. The content keeps its place in the composition either
  * way, so a resize or a route without the bar never resets it.
+ *
+ * While the keyboard is open, the screens that browse ([showBar]) end at its top, so their lists
+ * still scroll to their last row, and the bar steps aside under it as Android's own do. Task flows
+ * keep their own keyboard handling.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AdaptiveNavigationFrame(
     selected: AppSection?,
@@ -50,15 +60,24 @@ internal fun AdaptiveNavigationFrame(
     content: @Composable () -> Unit,
 ) {
     val hasRail = LocalWidthClass.current.hasNavigationRail
-    val hasBar = showBar && !hasRail
+    val hasBar = showBar && !hasRail && !WindowInsets.isImeVisible
     Row(modifier) {
         if (hasRail) {
             GiftiaryNavigationRail(selected = selected, onSelect = onSelect, invitationCount = invitationCount)
         }
         Column(Modifier.weight(1f)) {
             // The bar keeps clear of the system navigation bar itself; screens above it must not too.
-            Box(Modifier.weight(1f).then(if (hasBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
-                content()
+            Box(
+                Modifier
+                    .weight(1f)
+                    .then(if (hasBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+                    // The window is edge to edge, so the keyboard only arrives as an inset: nothing
+                    // else moves the screen off it. Consumed here, screens below never add it again.
+                    .then(if (showBar) Modifier.imePadding() else Modifier),
+            ) {
+                CompositionLocalProvider(LocalNavigationBarOverhang provides if (hasBar) AddOverhang else 0.dp) {
+                    content()
+                }
             }
             if (hasBar) {
                 GiftiaryNavigationBar(selected = selected, onSelect = onSelect, onAdd = onAdd, invitationCount = invitationCount)

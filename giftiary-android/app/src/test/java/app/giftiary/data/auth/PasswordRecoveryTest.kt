@@ -81,6 +81,22 @@ class PasswordRecoveryTest {
     }
 
     @Test
+    fun `an account signed in while the link waited, e g with Google, keeps it unused and the gate open`() = runTest {
+        val recovery = recovery()
+        auth.exchangeFailure = AuthError.SIGNED_IN_ALREADY
+
+        recovery.start(code())
+
+        assertEquals(RecoveryState.Failed(RecoveryFailure.SIGNED_IN, afterExchange = false), recovery.state.value)
+        assertFalse("the account that signed in is not closed", recovery.isActive.value)
+        auth.exchangeFailure = null
+        recovery.retry()
+        assertEquals("the code was dropped", 1, auth.exchangeCalls.size)
+        recovery.leave(signOut)
+        assertEquals(0, signOuts)
+    }
+
+    @Test
     fun `a malformed link fails without touching any session`() = runTest {
         auth.state.value = AuthState.SignedIn(AuthUser(UUID.randomUUID(), "anna@example.com"))
         val recovery = recovery()

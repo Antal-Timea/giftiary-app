@@ -46,6 +46,7 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoError
 import app.giftiary.presentation.gifts.GiftPhotoSources
@@ -73,7 +74,7 @@ fun WishEditorScreen(
     WishEditorScreen(
         state = state,
         actions = WishEditorActions(
-            onBack = onClose,
+            onBack = rememberUnsavedChangesGuard(state.hasUnsavedChanges, onClose),
             onNameChange = viewModel::onNameChange,
             onPriceChange = viewModel::onPriceChange,
             onProductUrlChange = viewModel::onProductUrlChange,
@@ -193,8 +194,8 @@ fun WishEditorScreen(state: WishEditorUiState, actions: WishEditorActions, modif
 private fun WishForm(state: WishEditorUiState, actions: WishEditorActions, modifier: Modifier = Modifier) {
     val canEdit = state.status == WishEditorStatus.EDITING && !state.isBusy
     var detailsShown by rememberSaveable { mutableStateOf(!state.isNew) }
-    // A price error is in the details: they open so it can be seen.
-    val showDetails = detailsShown || state.priceError != null
+    // Price and link errors are in the details: they open so the error can be seen.
+    val showDetails = detailsShown || state.priceError != null || state.showInvalidProductUrl
     GiftPhotoSources(
         onPick = actions.onPhotoPicked,
         camera = GiftPhotoCamera(
@@ -221,8 +222,8 @@ private fun WishFormContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .giftiaryReadableWidth()
             .padding(start = GiftiarySpacing.taskGutter, end = GiftiarySpacing.taskGutter, top = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xxl),
     ) {
@@ -369,6 +370,7 @@ private fun WishDetails(
             label = stringResource(R.string.gift_product_url),
             modifier = Modifier.fillMaxWidth(),
             placeholder = stringResource(R.string.gift_product_url_placeholder),
+            errorMessage = if (state.showInvalidProductUrl) stringResource(R.string.product_url_invalid) else null,
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             leadingIcon = painterResource(R.drawable.ic_link),

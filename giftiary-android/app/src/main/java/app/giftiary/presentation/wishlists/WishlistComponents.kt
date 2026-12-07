@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -36,9 +35,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.giftiary.R
 import app.giftiary.domain.model.Money
+import app.giftiary.domain.model.ProductUrl
 import app.giftiary.presentation.components.GiftThumbnail
 import app.giftiary.presentation.components.GiftiaryBackButton
 import app.giftiary.presentation.components.monogramInitial
+import app.giftiary.presentation.components.rememberWebLinkOpener
 import app.giftiary.presentation.gifts.LoadedPhoto
 import app.giftiary.presentation.gifts.giftPrice
 import app.giftiary.presentation.gifts.rememberDecodedImage
@@ -194,7 +195,8 @@ internal fun WishRowContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            WishMeta(price = price, productUrl = productUrl?.takeIf { it.isWebLink() })
+            // Only web links are offered for opening, the user's own as much as someone else's.
+            WishMeta(price = price, productUrl = productUrl?.takeIf(ProductUrl::isValid))
             below()
         }
         trailing()
@@ -205,7 +207,7 @@ internal fun WishRowContent(
 private fun WishMeta(price: Money?, productUrl: String?) {
     if (price == null && productUrl == null) return
     val colors = GiftiaryTheme.colors
-    val uriHandler = LocalUriHandler.current
+    val openLink = rememberWebLinkOpener()
     // The link wraps under the price at large text rather than being squeezed to a letter per line.
     FlowRow(modifier = Modifier.padding(top = GiftiarySpacing.xs), itemVerticalAlignment = Alignment.CenterVertically) {
         price?.let { Text(stringResource(R.string.wish_price_estimate, giftPrice(it)), style = GiftiaryType.metadata, color = colors.textMuted) }
@@ -216,8 +218,7 @@ private fun WishMeta(price: Money?, productUrl: String?) {
             Row(
                 modifier = Modifier
                     .trimVertical(14.dp)
-                    // A stored link may not be openable (no browser, unusual scheme); that is not an app error.
-                    .clickable { runCatching { uriHandler.openUri(url) } }
+                    .clickable { openLink(url) }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = GiftiarySpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
@@ -229,9 +230,6 @@ private fun WishMeta(price: Money?, productUrl: String?) {
         }
     }
 }
-
-// Only web links are offered for opening, the user's own as much as someone else's.
-private fun String.isWebLink(): Boolean = startsWith("https://", ignoreCase = true) || startsWith("http://", ignoreCase = true)
 
 internal val WISH_THUMBNAIL = 72.dp
 internal const val WISH_THUMBNAIL_TAG = "wish_thumbnail"
