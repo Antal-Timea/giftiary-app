@@ -21,7 +21,7 @@ Giftiary is a native Android app for remembering, planning and sharing gifts.
 Everything you add is saved on the phone first and works without a network. A Supabase backend
 syncs it between your devices and handles sharing.
 
-The app is in closed testing (Android only, English and Hungarian).
+Version 1.0 is the first production release and is in Google Play review; it is not yet publicly available (Android only, English and Hungarian).
 
 <br clear="right">
 
