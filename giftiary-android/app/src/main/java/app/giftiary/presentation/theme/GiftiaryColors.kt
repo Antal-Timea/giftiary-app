@@ -29,21 +29,21 @@ data class GiftiaryColors(
     val textSecondary: Color,
     val textLabel: Color,
     val textMuted: Color,
-    /** Metadata only (prices, counts): below normal-text contrast in light, never load-bearing. */
-    val textTertiary: Color,
     val placeholder: Color,
 
     val primaryAction: Color,
     val onPrimaryAction: Color,
     /** Coral for text-only actions; [primaryAction] is too dark for text on dark surfaces. */
     val primaryActionText: Color,
+    /**
+     * Coral for a status that asks for attention ("No ideas yet"). Unlike [primaryActionText] it
+     * also keeps normal-text contrast on the aqua [surfaceContext] band in light.
+     */
+    val attentionText: Color,
 
     val support: Color,
 
-    /**
-     * Do not use for small or normal-size text directly on [support]: the agreed dark pair
-     * (#F2EDE1 on #4FD6C2) is about 1.5:1, far below WCAG AA (4.5:1).
-     */
+    /** Small text on [support], such as the gift editor's step numbers. */
     val onSupport: Color,
 
     val selected: Color,
@@ -66,6 +66,12 @@ data class GiftiaryColors(
     val skeleton: Color,
     val scrim: Color,
     val heroFallback: Color,
+    /**
+     * Text and icons on the Home hero. The hero is the same yellow photograph in both themes, so
+     * this is the same dark ink in both, chosen against the darkest part of the washed photo
+     * behind the words rather than against [heroFallback] alone.
+     */
+    val onHero: Color,
     /** The facts block on a detail screen: occasion, date, price (DS-04 aqua context, lighter). */
     val infoSurface: Color,
     /** Text and controls set directly on a photograph, above [photoScrim]. */
@@ -93,15 +99,16 @@ internal val DarkGiftiaryColors = GiftiaryColors(
     textSecondary = Color(0xFFAFC3BC),
     textLabel = Color(0xFFBCD0C9),
     textMuted = Color(0xFF8AA09A),
-    textTertiary = Color(0xFF8AA09A),
     placeholder = Color(0xFF829993),
 
     primaryAction = Color(0xFFD6285A),
     onPrimaryAction = Color(0xFFFFF7F4),
     primaryActionText = Color(0xFFFA8399),
+    attentionText = Color(0xFFFA8399),
 
     support = Color(0xFF4FD6C2),
-    onSupport = Color(0xFFF2EDE1),
+    // The agreed ivory (#F2EDE1) is about 1.5:1 on the aqua; the dark background's ink reads.
+    onSupport = Color(0xFF121F1D),
 
     selected = Color(0xFFF2EDE1),
 
@@ -121,6 +128,7 @@ internal val DarkGiftiaryColors = GiftiaryColors(
     skeleton = Color(0xFF283431),
     scrim = Color(0xFF0A100F),
     heroFallback = Color(0xFFE3A73A),
+    onHero = Color(0xFF0B2522),
     infoSurface = Color(0xFF1D3B36),
     onPhoto = Color(0xFFF2EDE1),
     photoScrim = Color(0xFF0C0909),
@@ -146,12 +154,13 @@ internal val LightGiftiaryColors = GiftiaryColors(
     // DS-01 reserves #547370 for unselected navigation; it is also the only muted teal that keeps
     // normal-text contrast, so existing muted text and icons use it.
     textMuted = Color(0xFF547370),
-    textTertiary = Color(0xFF6E837D),
-    placeholder = Color(0xFF7C948F),
+    placeholder = Color(0xFF547370),
 
     primaryAction = Color(0xFFD6285A),
     onPrimaryAction = Color(0xFFFFFFFF),
     primaryActionText = Color(0xFFD6285A),
+    // The action coral is 3.7:1 on the aqua band; this deeper coral keeps 4.8:1 there.
+    attentionText = Color(0xFFB8204D),
 
     support = Color(0xFF4FD6C2),
     onSupport = Color(0xFF17423E),
@@ -175,6 +184,7 @@ internal val LightGiftiaryColors = GiftiaryColors(
     skeleton = Color(0x0F17423E), // teal at 0.06
     scrim = Color(0x9417423E), // teal at 0.58
     heroFallback = Color(0xFFE3A73A),
+    onHero = Color(0xFF0B2522),
     infoSurface = Color(0x8CBFEAE3), // aqua band at 0.55
     onPhoto = Color(0xFFFBF7EE),
     photoScrim = Color(0xFF0C0909),

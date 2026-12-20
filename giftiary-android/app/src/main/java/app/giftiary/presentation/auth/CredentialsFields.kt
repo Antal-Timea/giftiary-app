@@ -1,5 +1,6 @@
 package app.giftiary.presentation.auth
 
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +31,17 @@ import app.giftiary.domain.repository.AuthError
 import app.giftiary.domain.usecase.CredentialsInputError
 import app.giftiary.domain.usecase.MIN_PASSWORD_LENGTH
 import app.giftiary.presentation.components.GiftiaryTextField
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
+import java.util.WeakHashMap
 
 /**
  * Email and password, plus the backend's answer to the last attempt, shared by both auth forms.
- * A non-null [passwordConfirmation] adds the repeat-password field that account creation needs,
- * and a control on each password field to show what was typed, so a mismatch can be found.
+ * A non-null [passwordConfirmation] adds the repeat-password field that account creation needs.
+ * Each password field has a control to show what was typed, so a typo or mismatch can be found.
  */
 @Composable
 internal fun CredentialsFields(
@@ -49,19 +54,29 @@ internal fun CredentialsFields(
     passwordConfirmation: String? = null,
     confirmationError: CredentialsInputError? = null,
     onPasswordConfirmationChange: (String) -> Unit = {},
+    onFirstErrorRevealed: () -> Unit = {},
 ) {
     val submitOnDone = KeyboardActions(onDone = { onSubmit() })
     // Plain remember, not saveable: a shown password is hidden again whenever the form is left.
     var passwordShown by remember { mutableStateOf(false) }
     var confirmationShown by remember { mutableStateOf(false) }
-    val revealable = passwordConfirmation != null
-    SecureWindowWhile(revealable && (passwordShown || confirmationShown))
+    SecureWindowWhile(passwordShown || (passwordConfirmation != null && confirmationShown))
+    val emailFocus = rememberErrorFocus()
+    val passwordFocus = rememberErrorFocus()
+    val confirmationFocus = rememberErrorFocus()
+    RevealFirstError(
+        state.revealFirstError,
+        onFirstErrorRevealed,
+        (state.emailError != null) to emailFocus,
+        (state.passwordError != null) to passwordFocus,
+        (passwordConfirmation != null && confirmationError != null) to confirmationFocus,
+    )
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(GiftiarySpacing.l)) {
         GiftiaryTextField(
             value = state.email,
             onValueChange = onEmailChange,
             label = stringResource(R.string.auth_email),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(emailFocus),
             errorMessage = state.emailError?.let { inputErrorMessage(it) },
             enabled = !state.isSubmitting,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
@@ -70,8 +85,8 @@ internal fun CredentialsFields(
             value = state.password,
             onValueChange = onPasswordChange,
             label = stringResource(R.string.auth_password),
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = if (showPasswordHint) pluralStringResource(R.plurals.auth_password_hint, MIN_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH) else null,
+            modifier = Modifier.fillMaxWidth().errorFocus(passwordFocus),
+            supportingText = if (showPasswordHint) pluralStringResource(R.plurals.auth_password_hint, MIN_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH) else null,
             errorMessage = state.passwordError?.let { inputErrorMessage(it) },
             enabled = !state.isSubmitting,
             keyboardOptions = KeyboardOptions(
@@ -80,17 +95,13 @@ internal fun CredentialsFields(
             ),
             keyboardActions = submitOnDone,
             visualTransformation = passwordTransformation(passwordShown),
-            trailingIcon = if (revealable) {
-                {
-                    PasswordVisibilityToggle(
-                        shown = passwordShown,
-                        onToggle = { passwordShown = !passwordShown },
-                        showLabel = stringResource(R.string.auth_show_password),
-                        hideLabel = stringResource(R.string.auth_hide_password),
-                    )
-                }
-            } else {
-                null
+            trailingIcon = {
+                PasswordVisibilityToggle(
+                    shown = passwordShown,
+                    onToggle = { passwordShown = !passwordShown },
+                    showLabel = stringResource(R.string.auth_show_password),
+                    hideLabel = stringResource(R.string.auth_hide_password),
+                )
             },
         )
         if (passwordConfirmation != null) {
@@ -98,7 +109,7 @@ internal fun CredentialsFields(
                 value = passwordConfirmation,
                 onValueChange = onPasswordConfirmationChange,
                 label = stringResource(R.string.auth_password_confirmation),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(confirmationFocus),
                 errorMessage = confirmationError?.let { inputErrorMessage(it) },
                 enabled = !state.isSubmitting,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -134,13 +145,42 @@ private fun PasswordVisibilityToggle(shown: Boolean, onToggle: () -> Unit, showL
     }
 }
 
-/** Keeps a shown password out of screenshots, screen recordings and the recent-apps preview. */
+/**
+ * Keeps a shown password out of screenshots, screen recordings and the recent-apps preview. Forms
+ * can overlap, e.g. both auth screens during a navigation transition, so the flag stays while any
+ * of them shows a password, and a flag the window had before any of them is never lifted.
+ */
 @Composable
 private fun SecureWindowWhile(active: Boolean) {
     val window = LocalActivity.current?.window ?: return
     DisposableEffect(window, active) {
-        if (active) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { if (active) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        if (active) SecureWindow.acquire(window)
+        onDispose { if (active) SecureWindow.release(window) }
+    }
+}
+
+// Main thread only, as composition and its effects are.
+internal object SecureWindow {
+    private class Holders(val hadFlag: Boolean, var count: Int)
+
+    private val holders = WeakHashMap<Window, Holders>()
+
+    fun acquire(window: Window) {
+        val held = holders[window]
+        if (held != null) {
+            held.count++
+            return
+        }
+        val hadFlag = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        holders[window] = Holders(hadFlag, count = 1)
+        if (!hadFlag) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    fun release(window: Window) {
+        val held = holders[window] ?: return
+        if (--held.count > 0) return
+        holders.remove(window)
+        if (!held.hadFlag) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 }
 

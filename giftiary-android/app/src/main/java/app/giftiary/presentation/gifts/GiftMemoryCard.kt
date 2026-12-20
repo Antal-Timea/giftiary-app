@@ -58,8 +58,8 @@ fun GiftMemoryCard(
                 .background(colors.thumbnailFallback),
             contentAlignment = Alignment.Center,
         ) {
-            // Cropped to the card: its taller side is all the photo has to cover.
-            val image = rememberDecodedImage(photo, maxOf(maxWidth, maxHeight))
+            // Cropped to the card: only as many pixels as cover the card.
+            val image = rememberDecodedImage(photo, PhotoBox(constraints.maxWidth, constraints.maxHeight, crop = true))
             if (image != null) {
                 // The gift's name is written below; the photo adds no information of its own.
                 Image(bitmap = image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

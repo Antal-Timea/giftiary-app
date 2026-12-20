@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -28,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -43,7 +43,11 @@ import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
+import app.giftiary.presentation.components.PhotoProgress
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoSources
@@ -78,6 +82,7 @@ fun PersonEditorScreen(
         onRelationshipChange = viewModel::onRelationshipChange,
         onSave = viewModel::save,
         onSaveErrorShown = viewModel::onSaveErrorShown,
+        onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
         deletion = PersonEditorDeletion(
             onRequested = viewModel::onDeleteRequested,
             onDismissed = viewModel::onDeleteDismissed,
@@ -125,6 +130,7 @@ fun PersonEditorScreen(
     deletion: PersonEditorDeletion,
     modifier: Modifier = Modifier,
     photo: PersonEditorPhotoActions = PersonEditorPhotoActions(),
+    onFirstErrorRevealed: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val photoErrorMessage = state.photoError?.let {
@@ -178,6 +184,7 @@ fun PersonEditorScreen(
                         onDelete = deletion.onRequested,
                         onChoosePhoto = choosePhoto,
                         onRemovePhoto = photo.onRemove,
+                        onFirstErrorRevealed = onFirstErrorRevealed,
                         modifier = contentModifier,
                     )
                 }
@@ -210,9 +217,12 @@ private fun PersonForm(
     onDelete: () -> Unit,
     onChoosePhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
+    onFirstErrorRevealed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val canEdit = state.status == EditorStatus.EDITING && !state.isBusy
+    val nameFocus = rememberErrorFocus()
+    RevealFirstError(state.revealFirstError, onFirstErrorRevealed, state.showNameRequired to nameFocus)
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -248,7 +258,7 @@ private fun PersonForm(
                 value = state.name,
                 onValueChange = onNameChange,
                 label = stringResource(R.string.person_editor_name),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(nameFocus),
                 errorMessage = if (state.showNameRequired) stringResource(R.string.person_editor_name_required) else null,
                 enabled = canEdit,
                 keyboardOptions = KeyboardOptions(
@@ -325,9 +335,7 @@ private fun PersonPhotoField(
                     Text(stringResource(R.string.person_photo_remove), style = GiftiaryType.actionSmall)
                 }
             }
-            if (state.photoBusy) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.primaryAction, strokeWidth = 2.dp)
-            }
+            if (state.photoBusy) PhotoProgress()
         }
     }
 }

@@ -11,6 +11,7 @@ import app.giftiary.data.auth.PasswordRecovery
 import app.giftiary.data.auth.ProviderSignIn
 import app.giftiary.data.sync.FullSyncRequester
 import app.giftiary.data.user.DeletedAccountCheckRequester
+import app.giftiary.domain.repository.AccountDeletion
 import app.giftiary.presentation.components.ProvideWidthClass
 import app.giftiary.presentation.navigation.GiftiaryApp
 import app.giftiary.presentation.sharing.PendingWishlistJoin
@@ -29,6 +30,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var deletedAccountCheck: DeletedAccountCheckRequester
+
+    @Inject
+    lateinit var accountDeletion: AccountDeletion
 
     @Inject
     lateinit var pendingWishlistJoin: PendingWishlistJoin
@@ -57,11 +61,13 @@ class MainActivity : ComponentActivity() {
     }
 
     // Coming back is the chance to push what earlier attempts left, e.g. while offline, and to
-    // fetch what other devices changed meanwhile, and to ask again about an account's deletion.
+    // fetch what other devices changed meanwhile, and to ask again about an account's deletion,
+    // whether deleted elsewhere or by this device with its outcome still unknown.
     override fun onStart() {
         super.onStart()
         fullSyncRequester.requestFullSync()
         deletedAccountCheck.requestCheck()
+        accountDeletion.retry()
     }
 
     // A provider's callback link arrives in onNewIntent first, so resuming while its sign-in still

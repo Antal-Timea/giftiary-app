@@ -165,13 +165,16 @@ internal fun QuickAddSheet(onDismiss: () -> Unit, onAction: (QuickAddAction) -> 
         shape = GiftiaryShapes.sheet,
         containerColor = colors.background,
         scrimColor = colors.scrim,
+        // Tapping the handle closes the sheet, so it gets a full 48 dp touch target: the pill sits
+        // in the middle of it, as in Material's own handle.
         dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 10.dp, bottom = 14.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .background(colors.borderStrong, GiftiaryShapes.pill),
-            )
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(width = 40.dp, height = 4.dp)
+                        .background(colors.borderStrong, GiftiaryShapes.pill),
+                )
+            }
         },
     ) {
         QuickAddContent(onAction = onAction)

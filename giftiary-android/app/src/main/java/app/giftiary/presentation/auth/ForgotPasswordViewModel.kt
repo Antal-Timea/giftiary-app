@@ -31,13 +31,17 @@ class ForgotPasswordViewModel @AssistedInject constructor(
         _state.update { it.copy(email = email, emailError = null, authError = null) }
     }
 
+    fun onFirstErrorRevealed() {
+        _state.update { it.copy(revealFirstError = false) }
+    }
+
     fun onSubmit() {
         val current = _state.value
         if (current.isSubmitting || current.sent) return
         val email = current.email.trim()
         val error = emailError(email)
         if (error != null) {
-            _state.update { it.copy(emailError = error) }
+            _state.update { it.copy(emailError = error, revealFirstError = true) }
             return
         }
         _state.update { it.copy(isSubmitting = true, authError = null) }
@@ -61,6 +65,8 @@ class ForgotPasswordViewModel @AssistedInject constructor(
 data class ForgotPasswordUiState(
     val email: String = "",
     val emailError: CredentialsInputError? = null,
+    /** A submit just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     val authError: AuthError? = null,
     val isSubmitting: Boolean = false,
     val sent: Boolean = false,

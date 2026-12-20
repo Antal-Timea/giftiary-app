@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -67,8 +68,11 @@ import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.OptionsMenuScope
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryDashedOutline
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -111,6 +115,7 @@ fun WishlistAccessScreen(viewModel: WishlistAccessViewModel, onBack: () -> Unit,
             onEmailInviteOpened = viewModel::onEmailInviteOpened,
             onEmailChanged = viewModel::onEmailChanged,
             onEmailInviteDismissed = viewModel::onEmailInviteDismissed,
+            onEmailErrorRevealed = viewModel::onEmailErrorRevealed,
             onSendEmailInvite = viewModel::onSendEmailInvite,
             onRevokeEmailInvite = viewModel::onRevokeEmailInvite,
             onInvitedNoticeShown = viewModel::onInvitedNoticeShown,
@@ -144,6 +149,7 @@ class WishlistAccessActions(
     val onSendEmailInvite: () -> Unit,
     val onRevokeEmailInvite: (UUID) -> Unit,
     val onInvitedNoticeShown: () -> Unit,
+    val onEmailErrorRevealed: () -> Unit = {},
 )
 
 @Composable
@@ -242,10 +248,12 @@ private fun AccessContents(
             )
             // Keeps what is shown while it is refreshed.
             if (state.isLoading) {
+                val label = stringResource(R.string.progress_loading)
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = GiftiarySpacing.l),
+                        .padding(top = GiftiarySpacing.l)
+                        .semantics { contentDescription = label },
                     color = colors.primaryAction,
                 )
             }
@@ -460,6 +468,8 @@ private fun InviteMark(@DrawableRes icon: Int) {
 @Composable
 private fun EmailInviteCard(form: EmailInviteForm, actions: WishlistAccessActions) {
     val colors = GiftiaryTheme.colors
+    val emailFocus = rememberErrorFocus()
+    RevealFirstError(form.revealError, actions.onEmailErrorRevealed, (form.error == EmailInviteError.INVALID) to emailFocus)
     Column(
         modifier = Modifier
             .padding(vertical = GiftiarySpacing.m)
@@ -478,7 +488,7 @@ private fun EmailInviteCard(form: EmailInviteForm, actions: WishlistAccessAction
             value = form.text,
             onValueChange = actions.onEmailChanged,
             label = stringResource(R.string.wishlist_access_email_label),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(emailFocus),
             errorMessage = form.error?.let { emailErrorText(it) },
             enabled = !form.isSending,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),

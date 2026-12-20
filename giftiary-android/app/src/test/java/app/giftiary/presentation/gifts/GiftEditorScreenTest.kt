@@ -47,6 +47,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
+import app.giftiary.testing.textColor
+import app.giftiary.presentation.theme.LightGiftiaryColors
 
 /** The phone gift editor: quick capture in three steps, the optional details, and editing. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
@@ -428,5 +430,15 @@ class GiftEditorScreenTest {
     private fun jpeg(width: Int, height: Int): LoadedPhoto {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF2A5A52.toInt()) }
         return LoadedPhoto(ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray())
+    }
+
+    @Test
+    fun `the name examples are in the muted text colour`() {
+        show(adding)
+
+        assertEquals(
+            LightGiftiaryColors.textMuted,
+            compose.onNodeWithText("e.g. LEGO, cookbook, concert tickets", useUnmergedTree = true).textColor(),
+        )
     }
 }

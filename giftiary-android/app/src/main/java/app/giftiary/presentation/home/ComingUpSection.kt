@@ -150,7 +150,7 @@ fun PlanLine(plan: OccasionPlan?, modifier: Modifier = Modifier) {
     val ideas = plan?.ideas ?: 0
     FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         if (ideas == 0) {
-            PlanStatus(R.drawable.ic_plan_open, stringResource(R.string.coming_up_no_ideas), colors.primaryAction)
+            PlanStatus(R.drawable.ic_plan_open, stringResource(R.string.coming_up_no_ideas), colors.attentionText)
             return@FlowRow
         }
         Text(

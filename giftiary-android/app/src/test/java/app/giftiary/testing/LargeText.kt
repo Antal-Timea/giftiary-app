@@ -43,3 +43,22 @@ fun SemanticsNodeInteraction.assertNoClippedText() {
     }
     check(fetchSemanticsNode())
 }
+
+/** Fails if the node's text wraps inside a word: every line but the last must end at a space. */
+fun SemanticsNodeInteraction.assertBreaksBetweenWords() {
+    val node = fetchSemanticsNode()
+    val text = node.config[SemanticsProperties.Text].joinToString()
+    val layout = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+    for (line in 0 until layout.lineCount - 1) {
+        val end = layout.getLineEnd(line)
+        assertTrue("'$text' breaks mid-word after '${text.substring(0, end)}'", text[end - 1].isWhitespace())
+    }
+}
+
+/** Fails if the node's text was cut short with an ellipsis. */
+fun SemanticsNodeInteraction.assertNotEllipsized() {
+    val node = fetchSemanticsNode()
+    val layout = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+    val text = node.config[SemanticsProperties.Text].joinToString()
+    assertTrue("'$text' is cut short", (0 until layout.lineCount).none(layout::isLineEllipsized))
+}

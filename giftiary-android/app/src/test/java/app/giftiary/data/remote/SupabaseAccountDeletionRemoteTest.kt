@@ -1,8 +1,10 @@
 package app.giftiary.data.remote
 
+import app.giftiary.data.remote.AccountDeletionRemote.Outcome
 import app.giftiary.data.remote.RemoteTestData.alice
 import app.giftiary.data.remote.RemoteTestData.bob
 import app.giftiary.data.remote.RemoteTestData.token
+import app.giftiary.data.user.DeviceProofs
 import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.MemoryCodeVerifierCache
@@ -23,39 +25,26 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.IOException
-import java.util.UUID
 
-/** The deletion RPC against a fake PostgREST: what is sent, and how refusals are read. */
+/** The deletion RPCs against a fake PostgREST: what is sent, and how refusals and lost answers are read. */
 @OptIn(SupabaseInternal::class)
 @RunWith(RobolectricTestRunner::class)
 class SupabaseAccountDeletionRemoteTest {
 
     private val requests = mutableListOf<HttpRequestData>()
-    // Each bucket's folder lists as empty unless a test fills it; only the RPC's answer varies.
-    private var folder = mutableListOf<String>()
-    private var avatarFolder = mutableListOf<String>()
     private var answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { respond("", HttpStatusCode.NoContent) }
     private val engine = MockEngine { request ->
         requests += request
-        val listed = if (request.url.encodedPath.endsWith("/profile-avatars")) avatarFolder else folder
-        when {
-            request.url.encodedPath.startsWith("/storage/v1/object/list/") ->
-                respond(listed.joinToString(prefix = "[", postfix = "]", transform = ::listed), HttpStatusCode.OK, JSON_HEADERS)
-            request.url.encodedPath.startsWith("/storage/v1/object/") -> {
-                listed.clear()
-                respond("[]", HttpStatusCode.OK, JSON_HEADERS)
-            }
-            else -> answer(request)
-        }
+        answer(request)
     }
 
     private val auth: Auth = createSupabaseClient(URL, PUBLISHABLE_KEY) {
@@ -68,12 +57,7 @@ class SupabaseAccountDeletionRemoteTest {
         }
     }.auth
     private val clients = AccountBoundClients(URL, PUBLISHABLE_KEY, engine)
-    private val remote = SupabaseAccountDeletionRemote(
-        clients,
-        RemoteAccounts(auth),
-        SupabaseGiftPhotoRemote(clients),
-        SupabaseProfileAvatarRemote(clients),
-    )
+    private val remote = SupabaseAccountDeletionRemote(clients, RemoteAccounts(auth))
 
     @Before
     fun signIn() = runTest {
@@ -90,112 +74,99 @@ class SupabaseAccountDeletionRemoteTest {
     }
 
     @Test
-    fun `the account is deleted by its own token, naming nobody`() = runTest {
-        remote.deleteAccount(alice)
+    fun `a request is prepared as the account itself, by the secret's hash only`() = runTest {
+        remote.prepare(alice, HASH)
 
-        val request = requests.last()
-        assertEquals("/rest/v1/rpc/delete_my_account", request.url.encodedPath)
-        assertEquals("POST", request.method.value)
-        assertEquals(JsonObject(emptyMap()), Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()))
+        val request = requests.single()
+        assertEquals("POST /rest/v1/rpc/prepare_account_deletion", "${request.method.value} ${request.url.encodedPath}")
+        assertEquals(Json.parseToJsonElement("""{"p_request_hash":"$HASH"}"""), bodyOf(request))
         assertEquals("Bearer ${token(alice)}", request.headers[HttpHeaders.Authorization])
     }
 
     @Test
-    fun `the account's photo folder is emptied before the account is deleted`() = runTest {
-        folder += listOf("10000000-0000-4000-8000-000000000001.jpg", "10000000-0000-4000-8000-000000000002.jpg")
+    fun `the account is deleted by its own token, naming the request and nobody`() = runTest {
+        remote.delete(alice, SECRET)
 
-        remote.deleteAccount(alice)
-
-        val paths = requests.map { "${it.method.value} ${it.url.encodedPath}" }
-        assertEquals(
-            listOf(
-                "POST /storage/v1/object/list/gift-photos",
-                "DELETE /storage/v1/object/gift-photos",
-                "POST /storage/v1/object/list/profile-avatars",
-                "POST /rest/v1/rpc/delete_my_account",
-            ),
-            paths,
-        )
-        val deleted = Json.parseToJsonElement((requests[1].body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
-        assertEquals(
-            Json.parseToJsonElement(
-                """{"prefixes":["$alice/10000000-0000-4000-8000-000000000001.jpg","$alice/10000000-0000-4000-8000-000000000002.jpg"]}""",
-            ),
-            deleted,
-        )
-        assertEquals("Bearer ${token(alice)}", requests[0].headers[HttpHeaders.Authorization])
-    }
-
-    @Test
-    fun `the account's avatars are emptied too, after its photos and before the account`() = runTest {
-        avatarFolder += listOf("20000000-0000-4000-8000-000000000001.jpg")
-
-        remote.deleteAccount(alice)
-
-        assertEquals(
-            listOf(
-                "POST /storage/v1/object/list/gift-photos",
-                "POST /storage/v1/object/list/profile-avatars",
-                "DELETE /storage/v1/object/profile-avatars",
-                "POST /rest/v1/rpc/delete_my_account",
-            ),
-            requests.map { "${it.method.value} ${it.url.encodedPath}" },
-        )
-        val deleted = Json.parseToJsonElement((requests[2].body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
-        assertEquals(Json.parseToJsonElement("""{"prefixes":["$alice/20000000-0000-4000-8000-000000000001.jpg"]}"""), deleted)
-    }
-
-    @Test
-    fun `a failure to empty the avatars deletes no account`() = runTest {
-        val avatarsDown = MockEngine { request ->
-            requests += request
-            when {
-                request.url.encodedPath.endsWith("/profile-avatars") -> throw IOException("offline")
-                request.url.encodedPath.startsWith("/storage/") -> respond("[]", HttpStatusCode.OK, JSON_HEADERS)
-                else -> respond("", HttpStatusCode.NoContent)
-            }
-        }
-        val down = AccountBoundClients(URL, PUBLISHABLE_KEY, avatarsDown)
-        val deletion = SupabaseAccountDeletionRemote(down, RemoteAccounts(auth), SupabaseGiftPhotoRemote(down), SupabaseProfileAvatarRemote(down))
-
-        assertFailure(RemoteFailure.NETWORK) { deletion.deleteAccount(alice) }
-        assertTrue(requests.none { it.url.encodedPath.startsWith("/rest/") })
-        avatarsDown.close()
-    }
-
-    @Test
-    fun `a failure to empty the photo folder deletes nothing else`() = runTest {
-        val storageDown = MockEngine { request ->
-            requests += request
-            if (request.url.encodedPath.startsWith("/storage/")) throw IOException("offline") else respond("", HttpStatusCode.NoContent)
-        }
-        val failing = AccountBoundClients(URL, PUBLISHABLE_KEY, storageDown)
-        val deletion = SupabaseAccountDeletionRemote(failing, RemoteAccounts(auth), SupabaseGiftPhotoRemote(failing), SupabaseProfileAvatarRemote(failing))
-
-        assertFailure(RemoteFailure.NETWORK) { deletion.deleteAccount(alice) }
-        assertTrue(requests.none { it.url.encodedPath.startsWith("/rest/") })
-        storageDown.close()
+        val request = requests.single()
+        assertEquals("POST /rest/v1/rpc/delete_my_account", "${request.method.value} ${request.url.encodedPath}")
+        assertEquals(Json.parseToJsonElement("""{"p_request":"$SECRET"}"""), bodyOf(request))
+        assertEquals("Bearer ${token(alice)}", request.headers[HttpHeaders.Authorization])
     }
 
     @Test
     fun `nothing is sent for an account the session does not belong to`() = runTest {
-        assertFailure(RemoteFailure.ACCOUNT_MISMATCH) { remote.deleteAccount(bob) }
+        assertFailure(RemoteFailure.ACCOUNT_MISMATCH) { remote.prepare(bob, HASH) }
+        assertFailure(RemoteFailure.ACCOUNT_MISMATCH) { remote.delete(bob, SECRET) }
         assertTrue(requests.isEmpty())
     }
 
     @Test
     fun `refusals and lost answers are told apart`() = runTest {
-        answer = { respondError("42501", HttpStatusCode.Forbidden) }
-        assertFailure(RemoteFailure.FORBIDDEN) { remote.deleteAccount(alice) }
+        for (call in listOf<suspend () -> Unit>({ remote.prepare(alice, HASH) }, { remote.delete(alice, SECRET) })) {
+            answer = { respondError("42501", HttpStatusCode.Forbidden) }
+            assertFailure(RemoteFailure.FORBIDDEN) { call() }
 
-        answer = { respond("""{"message":"JWT expired"}""", HttpStatusCode.Unauthorized, JSON_HEADERS) }
-        assertFailure(RemoteFailure.UNAUTHENTICATED) { remote.deleteAccount(alice) }
+            answer = { respond("""{"message":"JWT expired"}""", HttpStatusCode.Unauthorized, JSON_HEADERS) }
+            assertFailure(RemoteFailure.UNAUTHENTICATED) { call() }
 
+            answer = { respondError("XX000", HttpStatusCode.InternalServerError) }
+            assertFailure(RemoteFailure.SERVER) { call() }
+
+            answer = { throw IOException("offline") }
+            assertFailure(RemoteFailure.NETWORK) { call() }
+        }
+    }
+
+    @Test
+    fun `the outcome is asked without any account's token, even while one is signed in`() = runTest {
+        answer = { respond("\"deleted\"", HttpStatusCode.OK, JSON_HEADERS) }
+
+        assertEquals(Outcome.DELETED, remote.outcome(SECRET))
+
+        val request = requests.single()
+        assertEquals("POST /rest/v1/rpc/account_deletion_outcome", "${request.method.value} ${request.url.encodedPath}")
+        assertEquals(Json.parseToJsonElement("""{"p_request":"$SECRET"}"""), bodyOf(request))
+        assertFalse(request.headers[HttpHeaders.Authorization].orEmpty().contains(token(alice)))
+        assertEquals(PUBLISHABLE_KEY, request.headers["apikey"])
+    }
+
+    @Test
+    fun `the outcome is asked with no session at all`() = runTest {
+        auth.clearSession()
+        answer = { respond("\"not_deleted\"", HttpStatusCode.OK, JSON_HEADERS) }
+
+        assertEquals(Outcome.NOT_DELETED, remote.outcome(SECRET))
+        assertFalse(requests.single().headers[HttpHeaders.Authorization].orEmpty().contains(token(alice)))
+    }
+
+    @Test
+    fun `each of the three answers is read, and only them`() = runTest {
+        val answers = mapOf("\"deleted\"" to Outcome.DELETED, " \"not_deleted\"\n" to Outcome.NOT_DELETED, "\"unknown\"" to Outcome.UNKNOWN)
+        for ((body, outcome) in answers) {
+            answer = { respond(body, HttpStatusCode.OK, JSON_HEADERS) }
+            assertEquals(outcome, remote.outcome(SECRET))
+        }
+        val unexpected = listOf(
+            "", "null", "deleted", "\"Deleted\"", "\"DELETED\"", "\"deleted \"", "[\"deleted\"]",
+            "{\"account_deletion_outcome\":\"deleted\"}", "true", "\"\"", "\"pending\"",
+        )
+        for (body in unexpected) {
+            answer = { respond(body, HttpStatusCode.OK, JSON_HEADERS) }
+            assertFailure(RemoteFailure.SERVER) { remote.outcome(SECRET) }
+        }
+    }
+
+    @Test
+    fun `refusals, server errors and lost answers to the question are failures, never an outcome`() = runTest {
         answer = { respondError("XX000", HttpStatusCode.InternalServerError) }
-        assertFailure(RemoteFailure.SERVER) { remote.deleteAccount(alice) }
-
+        assertFailure(RemoteFailure.SERVER) { remote.outcome(SECRET) }
+        // The function not deployed yet, as on a backend without the migration.
+        answer = { respondError("PGRST202", HttpStatusCode.NotFound) }
+        assertFailure(RemoteFailure.SERVER) { remote.outcome(SECRET) }
+        answer = { respondError("22023", HttpStatusCode.BadRequest) }
+        assertFailure(RemoteFailure.CONSTRAINT_VIOLATION) { remote.outcome(SECRET) }
         answer = { throw IOException("offline") }
-        assertFailure(RemoteFailure.NETWORK) { remote.deleteAccount(alice) }
+        assertFailure(RemoteFailure.NETWORK) { remote.outcome(SECRET) }
     }
 
     private suspend fun assertFailure(expected: RemoteFailure, block: suspend () -> Unit) {
@@ -204,9 +175,8 @@ class SupabaseAccountDeletionRemoteTest {
         assertEquals(expected, (failure as RemoteException).failure)
     }
 
-    /** An object as Storage lists it. */
-    private fun listed(name: String) =
-        """{"name":"$name","id":"${UUID.randomUUID()}","updated_at":null,"created_at":null,"last_accessed_at":null,"metadata":{}}"""
+    private fun bodyOf(request: HttpRequestData) =
+        Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
 
     private fun MockRequestHandleScope.respondError(code: String, status: HttpStatusCode) =
         respond("""{"code":"$code","message":"refused","details":null,"hint":null}""", status, JSON_HEADERS)
@@ -214,6 +184,8 @@ class SupabaseAccountDeletionRemoteTest {
     private companion object {
         const val URL = "https://test.supabase.co"
         const val PUBLISHABLE_KEY = "sb_publishable_test-key"
+        val SECRET = "ab".repeat(32)
+        val HASH = DeviceProofs.hashOf(SECRET)
         val JSON_HEADERS = headersOf(HttpHeaders.ContentType, "application/json")
     }
 }

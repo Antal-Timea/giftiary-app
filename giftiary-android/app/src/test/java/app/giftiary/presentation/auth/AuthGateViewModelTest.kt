@@ -4,6 +4,7 @@ import app.giftiary.data.auth.PasswordRecovery
 import app.giftiary.data.auth.RecoveryLink
 import app.giftiary.data.auth.RecoveryState
 import app.giftiary.data.onboarding.OnboardingPreferences
+import app.giftiary.data.terms.TermsAcceptance
 import app.giftiary.domain.model.AuthState
 import app.giftiary.domain.model.AuthUser
 import app.giftiary.domain.repository.AccountDeletionState
@@ -56,10 +57,22 @@ class AuthGateViewModelTest {
     private val pendingJoin = PendingWishlistJoin()
     private var freshInstall = true
     private val onboarding by lazy { onboardingOnThisDevice() }
-    private val viewModel by lazy { AuthGateViewModel(session, recovery, deletion, pendingJoin, onboarding) }
+    private val viewModel by lazy { AuthGateViewModel(session, recovery, deletion, pendingJoin, onboarding, terms) }
+    private val terms by lazy { TermsAcceptance(ApplicationProvider.getApplicationContext()) }
 
     // A new instance reads what an earlier one stored, as after a restart.
     private fun onboardingOnThisDevice() = OnboardingPreferences(ApplicationProvider.getApplicationContext(), freshInstall)
+
+    @Test
+    fun `accepting the Terms is remembered for that account only, also across a restart`() {
+        assertTrue(viewModel.termsAcceptedBy.value.isEmpty())
+
+        viewModel.acceptTerms(alice.id)
+
+        assertEquals(setOf(alice.id), viewModel.termsAcceptedBy.value)
+        assertEquals(setOf(alice.id), TermsAcceptance(ApplicationProvider.getApplicationContext()).acceptedBy.value)
+        assertFalse(bob.id in viewModel.termsAcceptedBy.value)
+    }
 
     @Test
     fun `a new installation opens signed out with the introduction, once`() {
@@ -97,7 +110,7 @@ class AuthGateViewModelTest {
         viewModel.showOnboarding
 
         deletion.state.value = AccountDeletionState.Deleted
-        viewModel.onAccountDeletedShown()
+        viewModel.onDeletionResultShown()
         session.state.value = OwnerSessionState.SignedOut
 
         assertFalse(viewModel.showOnboarding.value)
@@ -194,7 +207,7 @@ class AuthGateViewModelTest {
         deletion.state.value = AccountDeletionState.Deleted
 
         assertNull(pendingJoin.take())
-        viewModel.onAccountDeletedShown()
+        viewModel.onDeletionResultShown()
         assertEquals(AccountDeletionState.Idle, viewModel.deletionState.value)
     }
 

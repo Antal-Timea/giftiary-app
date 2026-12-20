@@ -40,26 +40,48 @@ import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.presentation.theme.GiftiaryType
 
 /**
- * Covers the app while a deleted account is removed from this device. [failure] is set when that
- * could not finish yet; the account stays closed until a retry succeeds. Nothing of the account is
- * shown, and there is no way back to it.
+ * Covers the app while an account's deletion is settled and the account removed from this device.
+ * [failure] is set when that could not finish yet; the account stays closed until a retry succeeds.
+ * Nothing of the account is shown, and there is no way back to it.
  */
 @Composable
-fun FinishingAccountDeletionScreen(failure: AccountDeletionFailure?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun FinishingAccountDeletionScreen(
+    failure: AccountDeletionFailure?,
+    onRetry: () -> Unit,
+    onSignInAgain: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     DeletionStatePage(modifier) {
-        if (failure == null) {
-            CircularProgressIndicator(color = GiftiaryTheme.colors.primaryAction)
-            StateTitle(stringResource(R.string.account_deletion_finishing), Modifier.padding(top = GiftiarySpacing.xl))
-        } else {
-            StateTitle(stringResource(R.string.account_deletion_not_finished))
-            StateMessage(
-                stringResource(
-                    when (failure) {
-                        AccountDeletionFailure.NETWORK -> R.string.sharing_network_error
-                        AccountDeletionFailure.SERVER -> R.string.sharing_server_error
-                    },
-                ),
-            )
+        when (failure) {
+            null -> {
+                CircularProgressIndicator(color = GiftiaryTheme.colors.primaryAction)
+                StateTitle(stringResource(R.string.account_deletion_finishing), Modifier.padding(top = GiftiarySpacing.xl))
+            }
+            // The answer was lost: never "failed", since the account may well be gone.
+            AccountDeletionFailure.UNCONFIRMED -> {
+                StateTitle(stringResource(R.string.account_deletion_unconfirmed_title))
+                StateMessage(stringResource(R.string.account_deletion_unconfirmed_message))
+            }
+            // Asking again cannot help: only the user signing in again can show the account exists.
+            AccountDeletionFailure.UNVERIFIABLE -> {
+                StateTitle(stringResource(R.string.account_deletion_unconfirmed_title))
+                StateMessage(stringResource(R.string.account_deletion_unverifiable_message))
+                GiftiaryPillButton(
+                    text = stringResource(R.string.account_deletion_sign_in_again),
+                    onClick = onSignInAgain,
+                    modifier = Modifier.padding(top = GiftiarySpacing.xl),
+                )
+            }
+            AccountDeletionFailure.NETWORK, AccountDeletionFailure.SERVER -> {
+                StateTitle(stringResource(R.string.account_deletion_not_finished))
+                StateMessage(
+                    stringResource(
+                        if (failure == AccountDeletionFailure.NETWORK) R.string.sharing_network_error else R.string.sharing_server_error,
+                    ),
+                )
+            }
+        }
+        if (failure != null && failure != AccountDeletionFailure.UNVERIFIABLE) {
             GiftiaryPillButton(
                 text = stringResource(R.string.sharing_retry),
                 onClick = onRetry,
@@ -97,6 +119,24 @@ fun AccountDeletedScreen(onContinue: () -> Unit, modifier: Modifier = Modifier) 
         }
         StateTitle(stringResource(R.string.account_deleted_title), Modifier.padding(top = GiftiarySpacing.xl))
         StateMessage(stringResource(R.string.account_deleted_message))
+    }
+}
+
+/** The server still has the account after all: its deletion did not happen, and its data stays. */
+@Composable
+fun AccountNotDeletedScreen(onContinue: () -> Unit, modifier: Modifier = Modifier) {
+    DeletionStatePage(
+        modifier = modifier,
+        action = {
+            GiftiaryPrimaryButton(
+                text = stringResource(R.string.auth_continue),
+                onClick = onContinue,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+    ) {
+        StateTitle(stringResource(R.string.account_not_deleted_title))
+        StateMessage(stringResource(R.string.account_not_deleted_message))
     }
 }
 
@@ -154,7 +194,31 @@ private fun StateMessage(text: String) {
 @Composable
 private fun FinishingFailedPreview() {
     GiftiaryTheme {
-        FinishingAccountDeletionScreen(failure = AccountDeletionFailure.NETWORK, onRetry = {})
+        FinishingAccountDeletionScreen(failure = AccountDeletionFailure.NETWORK, onRetry = {}, onSignInAgain = {})
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun UnconfirmedPreview() {
+    GiftiaryTheme {
+        FinishingAccountDeletionScreen(failure = AccountDeletionFailure.UNCONFIRMED, onRetry = {}, onSignInAgain = {})
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun UnverifiablePreview() {
+    GiftiaryTheme {
+        FinishingAccountDeletionScreen(failure = AccountDeletionFailure.UNVERIFIABLE, onRetry = {}, onSignInAgain = {})
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun AccountNotDeletedPreview() {
+    GiftiaryTheme {
+        AccountNotDeletedScreen(onContinue = {})
     }
 }
 

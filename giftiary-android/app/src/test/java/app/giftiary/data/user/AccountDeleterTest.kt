@@ -23,7 +23,9 @@ import app.giftiary.domain.repository.AccountDeletionState
 import app.giftiary.domain.repository.OccasionDetails
 import app.giftiary.domain.repository.OwnerSessionState
 import app.giftiary.testing.ACCOUNT_TABLES
+import app.giftiary.testing.FailingCommitPreferences
 import app.giftiary.testing.FakeAccountDeletionRemote
+import app.giftiary.testing.FakeAccountDeletionRemote.Request
 import app.giftiary.testing.FakeAuthRepository
 import app.giftiary.testing.FakeRecoveryGate
 import app.giftiary.testing.FakeReminderScheduler
@@ -73,7 +75,8 @@ class AccountDeleterTest {
     private val reminderScheduler = FakeReminderScheduler()
     private val notifier = ReminderNotifier(context, DeviceNotificationAccess(context))
     private val reminderPreferences = ReminderPreferences(context)
-    private val marker = AccountDeletionMarker(context)
+    private val preferences = FailingCommitPreferences(context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE))
+    private val marker = AccountDeletionMarker(preferences)
     private val deviceProofs = DeviceProofs(context)
     private lateinit var database: GiftiaryDatabase
 
@@ -126,13 +129,16 @@ class AccountDeleterTest {
     // ---- deleting from the app ----
 
     @Test
-    fun `the server is asked first, while the account and its session are still in place`() = runTest {
+    fun `the request's secret is on disk before anything is sent, and the server is asked while the account is in place`() = runTest {
         seedAliceAndBob()
         auth.state.value = AuthState.SignedIn(alice)
         val (session, deleter) = startProcess()
-        remote.onCall = { owner ->
-            assertEquals(alice.id, owner)
-            assertEquals("the marker is on disk before the request leaves", alice.id, marker.owner())
+        val secrets = mutableListOf<String?>()
+        remote.onCall = { call ->
+            secrets += marker.secret()
+            assertEquals(alice.id, marker.owner())
+            assertTrue(marker.secret().orEmpty().matches(Regex("[0-9a-f]{64}")))
+            assertEquals("$call: the deletion is marked sent before it leaves, and only then", call == "delete", marker.isSent())
             assertEquals(alice.id, session.ownerId.value)
             assertEquals(everyTable, database.rowsOf(alice.id))
             assertEquals(0, auth.clearLocalSessionCalls)
@@ -141,7 +147,24 @@ class AccountDeleterTest {
 
         deleter.deleteAccount()
 
-        assertEquals(listOf(alice.id), remote.calls)
+        assertEquals(listOf("prepare", "delete"), remote.calls)
+        val secret = secrets.distinct().single()!!
+        assertEquals(listOf(alice.id to DeviceProofs.hashOf(secret)), remote.prepared)
+        assertEquals(listOf(alice.id to secret), remote.deletions)
+        assertTrue(remote.questions.isEmpty())
+    }
+
+    @Test
+    fun `each deletion goes by a new request`() = runTest {
+        val secrets = mutableSetOf<String>()
+        repeat(3) {
+            auth.state.value = AuthState.SignedIn(alice)
+            remote.deleteFailure = RemoteFailure.SERVER
+            val (_, deleter) = startProcess()
+            runCatching { deleter.deleteAccount() }
+            secrets += remote.deletions.last().second
+        }
+        assertEquals(3, secrets.size)
     }
 
     @Test
@@ -170,7 +193,9 @@ class AccountDeleterTest {
         assertEquals(1, auth.clearLocalSessionCalls)
         assertEquals("no network sign-out is needed", 0, auth.signOutCalls)
         assertNull(marker.owner())
+        assertNull(marker.secret())
         assertEquals(AccountDeletionState.Deleted, deleter.state.value)
+        assertEquals(setOf(alice.id), remote.deletedAccounts)
 
         // Another account on this device keeps everything.
         assertEquals(everyTable, database.rowsOf(bob.id))
@@ -184,7 +209,7 @@ class AccountDeleterTest {
         auth.state.value = AuthState.SignedIn(alice)
         val (session, deleter) = startProcess()
         val owners = mutableListOf<UUID?>()
-        remote.onCall = { owners += session.ownerId.value }
+        remote.onCall = { if (it == "delete") owners += session.ownerId.value }
         auth.onClearLocalSession = { owners += session.ownerId.value }
 
         deleter.deleteAccount()
@@ -193,18 +218,22 @@ class AccountDeleterTest {
     }
 
     @Test
-    fun `a refused deletion changes nothing on this device`() = runTest {
-        for (failure in listOf(RemoteFailure.NETWORK, RemoteFailure.SERVER, RemoteFailure.UNAUTHENTICATED)) {
+    fun `a failed preparation changes nothing, whatever the failure, and the deletion is never sent`() = runTest {
+        val failures = listOf(
+            RemoteFailure.NETWORK, RemoteFailure.SERVER, RemoteFailure.FORBIDDEN, RemoteFailure.UNAUTHENTICATED, RemoteFailure.ACCOUNT_MISMATCH,
+        )
+        for (failure in failures) {
             database.seedAccount(alice.id)
             auth.state.value = AuthState.SignedIn(alice)
             val (session, deleter) = startProcess()
-            remote.failure = failure
+            remote.prepareFailure = failure
 
             val thrown = runCatching { deleter.deleteAccount() }.exceptionOrNull()
 
-            val expected = if (failure == RemoteFailure.NETWORK) AccountDeletionFailure.NETWORK else AccountDeletionFailure.SERVER
-            assertEquals(expected, (thrown as AccountDeletionException).failure)
+            assertEquals(AccountDeletionFailure.SERVER, (thrown as AccountDeletionException).failure)
+            assertEquals("$failure: only the preparation was sent", listOf("prepare"), remote.calls)
             assertNull("$failure: nothing is left to finish", marker.owner())
+            assertNull(marker.secret())
             assertEquals(alice.id, session.ownerId.value)
             assertEquals(OwnerSessionState.Ready(alice), session.state.value)
             assertEquals(everyTable, database.rowsOf(alice.id))
@@ -212,7 +241,129 @@ class AccountDeleterTest {
             assertTrue(syncScheduler.calls.isEmpty())
             assertEquals(AccountDeletionState.Idle, deleter.state.value)
             database.accountDataDao().purge(alice.id)
+            remote.calls.clear()
         }
+    }
+
+    @Test
+    fun `a failed deletion that committed anyway is learned from the request's outcome`() = runTest {
+        // 5xx and lost answers alike: the transaction may have committed before the answer was lost.
+        for (failure in listOf(RemoteFailure.SERVER, RemoteFailure.NETWORK, RemoteFailure.UNAUTHENTICATED, RemoteFailure.FORBIDDEN)) {
+            database.seedAccount(alice.id)
+            auth.state.value = AuthState.SignedIn(alice)
+            val (session, deleter) = startProcess()
+            remote.deleteFailure = failure
+            remote.deleteCommitsAnyway = true
+
+            deleter.deleteAccount()
+
+            assertEquals("$failure", AccountDeletionState.Deleted, deleter.state.value)
+            assertEquals(listOf("prepare", "delete", "outcome"), remote.calls)
+            assertEquals(remote.deletions.single().second, remote.questions.single())
+            assertEquals(noRows, database.rowsOf(alice.id))
+            assertNull(marker.owner())
+            session.awaitState(OwnerSessionState.SignedOut)
+            remote.calls.clear()
+            remote.deletions.clear()
+            remote.questions.clear()
+            auth.clearLocalSessionCalls = 0
+        }
+    }
+
+    @Test
+    fun `a failed deletion the outcome says did not happen changes nothing on this device`() = runTest {
+        for (failure in listOf(RemoteFailure.SERVER, RemoteFailure.NETWORK, RemoteFailure.FORBIDDEN, RemoteFailure.UNAUTHENTICATED)) {
+            database.seedAccount(alice.id)
+            auth.state.value = AuthState.SignedIn(alice)
+            val (session, deleter) = startProcess()
+            remote.deleteFailure = failure
+
+            val thrown = runCatching { deleter.deleteAccount() }.exceptionOrNull()
+
+            assertEquals("$failure", AccountDeletionFailure.SERVER, (thrown as AccountDeletionException).failure)
+            assertEquals(listOf("prepare", "delete", "outcome"), remote.calls)
+            assertEquals("the question settled the request for good", Request.NOT_DELETED, remote.request(remote.questions.single()))
+            assertNull(marker.owner())
+            assertEquals(alice.id, session.ownerId.value)
+            assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+            assertEquals(everyTable, database.rowsOf(alice.id))
+            assertEquals(0, auth.clearLocalSessionCalls)
+            assertTrue(syncScheduler.calls.isEmpty())
+            assertEquals(AccountDeletionState.Idle, deleter.state.value)
+            database.accountDataDao().purge(alice.id)
+            remote.calls.clear()
+            remote.questions.clear()
+        }
+    }
+
+    @Test
+    fun `a failed deletion without an outcome keeps the account closed and its data, and a retry asks again`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+        remote.deleteFailure = RemoteFailure.NETWORK
+        remote.deleteCommitsAnyway = true
+        remote.outcomeFailure = RemoteFailure.NETWORK
+
+        deleter.deleteAccount()
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNCONFIRMED), deleter.state.value)
+        assertEquals("asked once", listOf("prepare", "delete", "outcome"), remote.calls)
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertNull(session.ownerId.value)
+        assertEquals(OwnerSessionState.Restoring, session.state.value)
+        assertEquals(0, auth.clearLocalSessionCalls)
+
+        // Back online, a retry asks about the request, and never sends the deletion again.
+        remote.outcomeFailure = null
+        deleter.retry()
+        deleter.awaitState(AccountDeletionState.Deleted)
+        assertEquals(listOf("prepare", "delete", "outcome", "outcome"), remote.calls)
+        assertEquals(noRows, database.rowsOf(alice.id))
+        assertNull(marker.owner())
+    }
+
+    @Test
+    fun `an unknown request proves nothing either way`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+        remote.deleteFailure = RemoteFailure.NETWORK
+        remote.onCall = { if (it == "delete") remote.forget(marker.secret()!!) }
+
+        deleter.deleteAccount()
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNVERIFIABLE), deleter.state.value)
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertNull(session.ownerId.value)
+
+        deleter.retry()
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNVERIFIABLE), deleter.state.value)
+        assertEquals(listOf("prepare", "delete", "outcome", "outcome"), remote.calls)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(0, auth.clearLocalSessionCalls)
+    }
+
+    @Test
+    fun `losing the session while a deletion is unconfirmed asks about the request again`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+        remote.deleteFailure = RemoteFailure.NETWORK
+        remote.deleteCommitsAnyway = true
+        remote.outcomeFailure = RemoteFailure.NETWORK
+        deleter.deleteAccount()
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNCONFIRMED), deleter.state.value)
+
+        remote.outcomeFailure = null
+        auth.state.value = AuthState.SignedOut
+        deleter.awaitState(AccountDeletionState.Deleted)
+
+        assertEquals(listOf("prepare", "delete", "outcome", "outcome"), remote.calls)
+        assertEquals(noRows, database.rowsOf(alice.id))
+        assertEquals(OwnerSessionState.SignedOut, session.state.value)
     }
 
     @Test
@@ -223,7 +374,7 @@ class AccountDeleterTest {
         val gate = CompletableDeferred<Unit>()
         remote.gate = gate
         val reachedServer = CompletableDeferred<Unit>()
-        remote.onCall = { reachedServer.complete(Unit) }
+        remote.onCall = { if (it == "delete") reachedServer.complete(Unit) }
 
         val first = async { deleter.deleteAccount() }
         // The first deletion now waits at the server and cannot finish until the gate opens.
@@ -235,7 +386,7 @@ class AccountDeleterTest {
         first.await()
         second.await()
 
-        assertEquals(listOf(alice.id), remote.calls)
+        assertEquals(listOf("prepare", "delete"), remote.calls)
         assertEquals(1, auth.clearLocalSessionCalls)
     }
 
@@ -257,98 +408,166 @@ class AccountDeleterTest {
     // ---- finishing after the app stopped ----
 
     @Test
-    fun `a deletion the server may have done is finished on the next start, asking again with the session it still has`() = runTest {
+    fun `stopped before the deletion was sent, the next start opens the account again without asking`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        // The previous process died once the secret was on disk, before or while preparing.
+        marker.set(alice.id, DeviceProofs.newSecret())
+
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.NotDeleted, deleter.state.value)
+        assertTrue(remote.calls.isEmpty())
+        assertNull(marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+    }
+
+    @Test
+    fun `a deletion that committed is finished on the next start by its outcome, without a session`() = runTest {
         database.seedAccount(alice.id)
         database.seedAccount(bob.id)
-        // The previous process died after setting the marker: the request may or may not have arrived.
-        marker.set(alice.id)
-        auth.state.value = AuthState.SignedIn(alice)
+        val secret = deletionLeftBy(previousProcess = alice.id, committed = true)
+        auth.state.value = AuthState.SignedOut
 
         val (session, deleter) = startProcess()
         deleter.awaitState(AccountDeletionState.Deleted)
 
-        assertEquals(listOf(alice.id), remote.calls)
+        assertEquals(listOf("outcome"), remote.calls)
+        assertEquals(listOf(secret), remote.questions)
         assertEquals(noRows, database.rowsOf(alice.id))
         assertEquals(everyTable, database.rowsOf(bob.id))
-        assertEquals(1, auth.clearLocalSessionCalls)
-        assertNull(marker.owner())
-        session.awaitState(OwnerSessionState.SignedOut)
-        assertEquals(AccountDeletionState.Deleted, deleter.state.value)
-    }
-
-    @Test
-    fun `an account whose session is gone is taken as deleted and finished without the server`() = runTest {
-        database.seedAccount(alice.id)
-        marker.set(alice.id)
-        // The SDK dropped the session: the server refused its refresh token, as it does once the user is gone.
-        auth.state.value = AuthState.SignedOut
-
-        val (session, deleter) = startProcess()
-        deleter.awaitState(AccountDeletionState.Deleted)
-
-        assertTrue(remote.calls.isEmpty())
-        assertEquals(noRows, database.rowsOf(alice.id))
         assertNull(marker.owner())
         assertEquals(OwnerSessionState.SignedOut, session.state.value)
-        assertEquals(AccountDeletionState.Deleted, deleter.state.value)
     }
 
     @Test
-    fun `a failed request on the next start proves nothing and keeps the account closed`() = runTest {
-        for (failure in listOf(RemoteFailure.NETWORK, RemoteFailure.SERVER, RemoteFailure.UNAUTHENTICATED)) {
-            database.seedAccount(alice.id)
-            marker.set(alice.id)
-            auth.state.value = AuthState.SignedIn(alice)
-            remote.failure = failure
-
-            val (session, deleter) = startProcess()
-
-            val expected = if (failure == RemoteFailure.NETWORK) AccountDeletionFailure.NETWORK else AccountDeletionFailure.SERVER
-            assertEquals(AccountDeletionState.FinishFailed(expected), deleter.state.value)
-            assertEquals("$failure: still to finish", alice.id, marker.owner())
-            assertEquals(everyTable, database.rowsOf(alice.id))
-            assertEquals(0, auth.clearLocalSessionCalls)
-            assertNull("never opened while its deletion is unfinished", session.ownerId.value)
-            assertEquals(OwnerSessionState.Restoring, session.state.value)
-
-            // A retry once the server answers finishes it.
-            remote.failure = null
-            deleter.retry()
-            deleter.awaitState(AccountDeletionState.Deleted)
-            assertEquals(noRows, database.rowsOf(alice.id))
-            assertNull(marker.owner())
-            auth.clearLocalSessionCalls = 0
-            remote.calls.clear()
-        }
-    }
-
-    @Test
-    fun `losing the session while a failed finish waits completes it`() = runTest {
+    fun `a deletion that did not commit opens the account again on the next start`() = runTest {
         database.seedAccount(alice.id)
-        marker.set(alice.id)
+        val secret = deletionLeftBy(previousProcess = alice.id, committed = false)
         auth.state.value = AuthState.SignedIn(alice)
-        remote.failure = RemoteFailure.UNAUTHENTICATED
-        val (session, deleter) = startProcess()
-        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.SERVER), deleter.state.value)
 
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.NotDeleted, deleter.state.value)
+        assertEquals("the deletion is never sent again", listOf("outcome"), remote.calls)
+        assertEquals(Request.NOT_DELETED, remote.request(secret))
+        assertNull(marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(0, auth.clearLocalSessionCalls)
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+
+        deleter.onResultShown()
+        assertEquals(AccountDeletionState.Idle, deleter.state.value)
+    }
+
+    @Test
+    fun `not deleted and signed out, the data stays and signing in opens the account`() = runTest {
+        database.seedAccount(alice.id)
+        deletionLeftBy(previousProcess = alice.id, committed = false)
         auth.state.value = AuthState.SignedOut
+
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.NotDeleted, deleter.state.value)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(OwnerSessionState.SignedOut, session.state.value)
+        auth.state.value = AuthState.SignedIn(alice)
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+    }
+
+    @Test
+    fun `on the next start an unanswered question keeps the account closed until a retry learns the outcome`() = runTest {
+        database.seedAccount(alice.id)
+        deletionLeftBy(previousProcess = alice.id, committed = true)
+        remote.outcomeFailure = RemoteFailure.SERVER
+        auth.state.value = AuthState.SignedIn(alice)
+
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNCONFIRMED), deleter.state.value)
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(0, auth.clearLocalSessionCalls)
+        assertNull("never opened while its deletion is unsettled", session.ownerId.value)
+        assertEquals(OwnerSessionState.Restoring, session.state.value)
+
+        remote.outcomeFailure = null
+        deleter.retry()
+        deleter.awaitState(AccountDeletionState.Deleted)
+        assertEquals("the deletion is never sent again", listOf("outcome", "outcome"), remote.calls)
+        assertEquals(noRows, database.rowsOf(alice.id))
+        assertNull(marker.owner())
+    }
+
+    @Test
+    fun `on the next start an unknown request keeps the account closed and its data`() = runTest {
+        database.seedAccount(alice.id)
+        val secret = deletionLeftBy(previousProcess = alice.id, committed = true)
+        remote.forget(secret)
+        auth.state.value = AuthState.SignedIn(alice)
+
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNVERIFIABLE), deleter.state.value)
+        assertEquals(listOf("outcome"), remote.calls)
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(0, auth.clearLocalSessionCalls)
+        assertNull(session.ownerId.value)
+    }
+
+    @Test
+    fun `a deletion started by an older version is never sent again nor guessed`() = runTest {
+        database.seedAccount(alice.id)
+        // What an older version wrote: the owner, with no request secret.
+        context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE).edit().putString("owner", alice.id.toString()).commit()
+        auth.state.value = AuthState.SignedIn(alice)
+
+        val (session, deleter) = startProcess()
+        deleter.retry()
+        auth.state.value = AuthState.SignedOut
+        auth.state.value = AuthState.SignedIn(alice)
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNVERIFIABLE), deleter.state.value)
+        assertTrue(remote.calls.isEmpty())
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertNull(session.ownerId.value)
+        assertEquals(0, auth.clearLocalSessionCalls)
+    }
+
+    @Test
+    fun `a confirmed deletion cut short on this device finishes without asking the server again`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        var failClear = true
+        auth.onClearLocalSession = { if (failClear) error("disk full") }
+        val (_, deleter) = startProcess()
+
+        deleter.deleteAccount()
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.SERVER), deleter.state.value)
+        assertTrue(marker.isConfirmed())
+
+        failClear = false
+        deleter.retry()
         deleter.awaitState(AccountDeletionState.Deleted)
 
-        assertEquals(noRows, database.rowsOf(alice.id))
-        assertEquals(OwnerSessionState.SignedOut, session.state.value)
+        assertEquals(listOf("prepare", "delete"), remote.calls)
+        assertNull(marker.owner())
     }
 
     @Test
     fun `another account signed in meanwhile keeps its session, sync and reminders`() = runTest {
         database.seedAccount(alice.id)
         database.seedAccount(bob.id)
-        marker.set(alice.id)
+        deletionLeftBy(previousProcess = alice.id, committed = true)
         auth.state.value = AuthState.SignedIn(bob)
 
         val (session, deleter) = startProcess()
         deleter.awaitState(AccountDeletionState.Deleted)
 
-        assertTrue("Alice's session is gone, so nothing can be asked as her", remote.calls.isEmpty())
+        assertEquals("only the question, asked as nobody", listOf("outcome"), remote.calls)
         assertEquals(noRows, database.rowsOf(alice.id))
         assertEquals(everyTable, database.rowsOf(bob.id))
         assertEquals(bob.id, session.ownerId.value)
@@ -357,15 +576,220 @@ class AccountDeleterTest {
         assertFalse("and his reminders", FakeReminderScheduler.CANCEL in reminderScheduler.calls)
     }
 
+    // ---- the marker not reaching the disk ----
+
+    @Test
+    fun `a marker that did not reach the disk sends nothing and changes nothing`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+        preferences.fails = { "secret" in it }
+
+        val thrown = runCatching { deleter.deleteAccount() }.exceptionOrNull()
+
+        assertEquals(AccountDeletionFailure.SERVER, (thrown as AccountDeletionException).failure)
+        assertTrue(remote.calls.isEmpty())
+        assertNull(marker.owner())
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(AccountDeletionState.Idle, deleter.state.value)
+    }
+
+    @Test
+    fun `a sent mark that did not reach the disk never sends the deletion`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+        preferences.fails = { "sent" in it && "secret" !in it }
+
+        val thrown = runCatching { deleter.deleteAccount() }.exceptionOrNull()
+
+        assertEquals(AccountDeletionFailure.SERVER, (thrown as AccountDeletionException).failure)
+        assertEquals("only the preparation, which deletes nothing", listOf("prepare"), remote.calls)
+        assertNull(marker.owner())
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+    }
+
+    @Test
+    fun `a confirmation that did not reach the disk still finishes, as the outcome can be asked again`() = runTest {
+        database.seedAccount(alice.id)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (_, deleter) = startProcess()
+        preferences.fails = { "confirmed" in it && "owner" !in it }
+
+        deleter.deleteAccount()
+
+        assertEquals(AccountDeletionState.Deleted, deleter.state.value)
+        assertEquals(noRows, database.rowsOf(alice.id))
+    }
+
+    @Test
+    fun `a marker a failed clear left after the deletion only runs the purge again`() = runTest {
+        database.seedAccount(bob.id)
+        // Alice's data is already gone; her marker stayed on disk.
+        deletionLeftBy(previousProcess = alice.id, committed = true)
+        marker.confirm()
+        auth.state.value = AuthState.SignedIn(bob)
+
+        val (session, deleter) = startProcess()
+        deleter.awaitState(AccountDeletionState.Deleted)
+
+        assertTrue(remote.calls.isEmpty())
+        assertNull(marker.owner())
+        assertEquals(everyTable, database.rowsOf(bob.id))
+        assertEquals(bob.id, session.ownerId.value)
+    }
+
+    // ---- signing in again when the server cannot tell ----
+
+    @Test
+    fun `signing in again after an unknown request opens the account with its data, and deletes nothing`() = runTest {
+        database.seedAccount(alice.id)
+        val secret = deletionLeftBy(previousProcess = alice.id, committed = true)
+        remote.forget(secret)
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNVERIFIABLE), deleter.state.value)
+
+        deleter.signInAgain()
+
+        assertEquals(AccountDeletionState.AwaitingSignIn, deleter.state.value)
+        assertEquals("the old session is removed from this device", 1, auth.clearLocalSessionCalls)
+        assertEquals(OwnerSessionState.SignedOut, session.state.value)
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+
+        // The user signs in again: only an existing account can.
+        auth.state.value = AuthState.SignedIn(alice)
+
+        assertEquals(AccountDeletionState.NotDeleted, deleter.state.value)
+        assertNull(marker.owner())
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals("no request but the one question", listOf("outcome"), remote.calls)
+        assertTrue(syncScheduler.calls.none { it == FakeSyncScheduler.CANCEL })
+    }
+
+    @Test
+    fun `a deletion by an older version is settled by signing in again, never by its old session`() = runTest {
+        database.seedAccount(alice.id)
+        context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE).edit().putString("owner", alice.id.toString()).commit()
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+
+        deleter.signInAgain()
+        // Still signed out: a failed sign-in changes nothing.
+        assertEquals(AccountDeletionState.AwaitingSignIn, deleter.state.value)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        auth.state.value = AuthState.SignedIn(alice)
+
+        assertEquals(AccountDeletionState.NotDeleted, deleter.state.value)
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+        assertTrue(remote.calls.isEmpty())
+    }
+
+    @Test
+    fun `signing in again is only offered when the server cannot tell`() = runTest {
+        database.seedAccount(alice.id)
+        deletionLeftBy(previousProcess = alice.id, committed = true)
+        remote.outcomeFailure = RemoteFailure.NETWORK
+        auth.state.value = AuthState.SignedIn(alice)
+        val (_, deleter) = startProcess()
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNCONFIRMED), deleter.state.value)
+
+        deleter.signInAgain()
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNCONFIRMED), deleter.state.value)
+        assertEquals(0, auth.clearLocalSessionCalls)
+        assertFalse(marker.isAwaitingSignIn())
+    }
+
+    @Test
+    fun `if the old session cannot be removed, nothing changes`() = runTest {
+        database.seedAccount(alice.id)
+        context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE).edit().putString("owner", alice.id.toString()).commit()
+        auth.state.value = AuthState.SignedIn(alice)
+        auth.onClearLocalSession = { error("disk full") }
+        val (session, deleter) = startProcess()
+
+        deleter.signInAgain()
+
+        assertEquals(AccountDeletionState.FinishFailed(AccountDeletionFailure.UNVERIFIABLE), deleter.state.value)
+        assertFalse(marker.isAwaitingSignIn())
+        assertNull(session.ownerId.value)
+        assertEquals(alice.id, marker.owner())
+    }
+
+    @Test
+    fun `waiting for the sign-in survives a restart`() = runTest {
+        database.seedAccount(alice.id)
+        context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE).edit()
+            .putString("owner", alice.id.toString()).putBoolean("awaiting_sign_in", true).commit()
+        auth.state.value = AuthState.SignedOut
+        val (_, waiting) = startProcess()
+        assertEquals(AccountDeletionState.AwaitingSignIn, waiting.state.value)
+        assertTrue(remote.calls.isEmpty())
+    }
+
+    @Test
+    fun `a session at the start after waiting for the sign-in opens the account`() = runTest {
+        database.seedAccount(alice.id)
+        context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE).edit()
+            .putString("owner", alice.id.toString()).putBoolean("awaiting_sign_in", true).commit()
+        // The old session was gone before the mark was written, so a session at the next start is
+        // the one the user signed in to; the process stopped before it was handled.
+        auth.state.value = AuthState.SignedIn(alice)
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.NotDeleted, deleter.state.value)
+        assertEquals(OwnerSessionState.Ready(alice), session.state.value)
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertTrue(remote.calls.isEmpty())
+    }
+
+    @Test
+    fun `another account signed in meanwhile opens, and cannot start a deletion over the unsettled one`() = runTest {
+        database.seedAccount(alice.id)
+        database.seedAccount(bob.id)
+        context.getSharedPreferences("giftiary_account_deletion", Context.MODE_PRIVATE).edit()
+            .putString("owner", alice.id.toString()).putBoolean("awaiting_sign_in", true).commit()
+        auth.state.value = AuthState.SignedIn(bob)
+        val (session, deleter) = startProcess()
+
+        assertEquals(AccountDeletionState.AwaitingSignIn, deleter.state.value)
+        assertEquals(OwnerSessionState.Ready(bob), session.state.value)
+        val thrown = runCatching { deleter.deleteAccount() }.exceptionOrNull()
+        assertEquals(AccountDeletionFailure.SERVER, (thrown as AccountDeletionException).failure)
+        assertTrue(remote.calls.isEmpty())
+        assertEquals(alice.id, marker.owner())
+        assertEquals(everyTable, database.rowsOf(alice.id))
+        assertEquals(everyTable, database.rowsOf(bob.id))
+    }
+
     @Test
     fun `the message is shown once`() = runTest {
         auth.state.value = AuthState.SignedIn(alice)
         val (_, deleter) = startProcess()
         deleter.deleteAccount()
 
-        deleter.onDeletedShown()
+        deleter.onResultShown()
 
         assertEquals(AccountDeletionState.Idle, deleter.state.value)
+    }
+
+    /**
+     * As a process that stopped after sending the deletion leaves it: prepared, sent, and committed
+     * or not. Returns the request's secret.
+     */
+    private suspend fun deletionLeftBy(previousProcess: UUID, committed: Boolean): String {
+        val secret = DeviceProofs.newSecret()
+        marker.set(previousProcess, secret)
+        remote.prepare(previousProcess, DeviceProofs.hashOf(secret))
+        marker.markSent()
+        if (committed) remote.delete(previousProcess, secret)
+        remote.calls.clear()
+        return secret
     }
 
     // Room runs the purge on its own thread, so finishing on start is awaited in real time.

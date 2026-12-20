@@ -25,7 +25,7 @@ import javax.inject.Singleton
  *
  * Every change of account closes the previous one first, so the owner is never set while the
  * state still names another account, and the same account reported again keeps its data open
- * untouched. An account being deleted is never opened again (see [AccountDeleter]).
+ * untouched. An account being deleted stays closed until its deletion is settled (see [AccountDeleter]).
  */
 @Singleton
 class OwnerSession @Inject constructor(
@@ -49,7 +49,7 @@ class OwnerSession @Inject constructor(
     private var started = false
 
     // A deletion left unfinished by an earlier process keeps its account closed from the start.
-    // Never cleared: the account no longer exists, so it cannot sign in again in this process.
+    // Cleared only when the server says the account still exists (see reopenAccount).
     private var deletedOwner: UUID? = deletionMarker.owner()
 
     /** Called once from the Application; later calls do nothing. */
@@ -101,6 +101,16 @@ class OwnerSession @Inject constructor(
         if (_ownerId.value == owner || (_state.value as? OwnerSessionState.Ready)?.user?.id == owner) {
             closeLocked(OwnerSessionState.Restoring)
         }
+    }
+
+    /**
+     * Ends [closeDeletedAccount] for an account the server says still exists: its deletion did not
+     * happen. It opens again if it is still signed in; signed out, its data stays as after any sign-out.
+     */
+    fun reopenAccount(owner: UUID) = synchronized(lock) {
+        if (deletedOwner != owner) return@synchronized
+        deletedOwner = null
+        onAuthStateLocked(latestAuth)
     }
 
     private fun onAuthState(auth: AuthState) = synchronized(lock) {

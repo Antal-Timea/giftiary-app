@@ -69,6 +69,12 @@ class RecoveryViewModelsTest {
 
         assertEquals(CredentialsInputError.EMAIL_INVALID, viewModel.state.value.emailError)
         assertTrue(auth.resetCalls.isEmpty())
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.state.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.state.value.revealFirstError)
+        viewModel.onSubmit()
+        assertTrue("a second refusal asks again", viewModel.state.value.revealFirstError)
     }
 
     @Test
@@ -100,6 +106,12 @@ class RecoveryViewModelsTest {
         assertEquals(CredentialsInputError.PASSWORD_TOO_SHORT, viewModel.input.value.passwordError)
         assertEquals(CredentialsInputError.PASSWORDS_DO_NOT_MATCH, viewModel.input.value.confirmationError)
         assertTrue(auth.setPasswordCalls.isEmpty())
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.input.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.input.value.revealFirstError)
+        viewModel.onSubmit()
+        assertTrue("a second refusal asks again", viewModel.input.value.revealFirstError)
     }
 
     @Test

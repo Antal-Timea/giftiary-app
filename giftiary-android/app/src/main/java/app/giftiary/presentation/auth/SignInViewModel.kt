@@ -32,6 +32,10 @@ class SignInViewModel @Inject constructor(
         _uiState.update { it.copy(password = password, passwordError = null, authError = null) }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
     fun submit() {
         val state = _uiState.value
         if (state.isSubmitting) return
@@ -64,9 +68,12 @@ data class CredentialsUiState(
     val passwordError: CredentialsInputError? = null,
     val authError: AuthError? = null,
     val isSubmitting: Boolean = false,
+    /** A submit just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
 ) {
     fun withInputErrors(errors: Set<CredentialsInputError>) = copy(
         isSubmitting = false,
+        revealFirstError = true,
         emailError = errors.firstOrNull { it == CredentialsInputError.EMAIL_REQUIRED || it == CredentialsInputError.EMAIL_INVALID },
         passwordError = errors.firstOrNull {
             it == CredentialsInputError.PASSWORD_REQUIRED || it == CredentialsInputError.PASSWORD_TOO_SHORT

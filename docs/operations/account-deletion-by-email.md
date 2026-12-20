@@ -3,6 +3,11 @@
 > **Internal.** How a deletion request sent to support@giftiary.app is verified, carried out and
 > checked. It promises nothing beyond what the hosted backend actually does. Nothing here has been
 > run against the hosted project yet: do the dry run in "Before the first real request" first.
+>
+> **This version needs the server-side purge** (migration `20261216120000_account_deletion_purge.sql`,
+> the `purge-storage` function and `enqueue_enabled = true`, see
+> [storage-purge.md](storage-purge.md)). Until that rollout is finished on hosted, do not follow
+> it: deleting an account with photos would be refused (`storage not empty`).
 
 The public promise this runbook backs (privacy policy section 12, https://giftiary.app/account-deletion/):
 
@@ -33,30 +38,38 @@ reply says so and tells them to clear the app's data or uninstall where needed.
   - `profile-avatars`: profile photos, kept apart from every other photo
     (`20261109100000_person_profile_photos.sql`).
 
-  They have no foreign key to the user: deleting the user leaves every photo behind. Storage
-  objects can be removed only through the Storage API (dashboard or HTTP). Storage's own trigger
-  refuses `delete from storage.objects` in SQL, and even if it did not, the files would stay.
+  They have no foreign key to the user: deleting the user alone leaves every photo behind.
+  Storage objects must be removed through the Storage API (dashboard or HTTP): a `delete from
+  storage.objects` in SQL would leave the files themselves behind. Never do that.
 - **Rows:** the owner foreign keys to `auth.users` have no `ON DELETE`. Dashboard → Authentication →
   Delete user fails while the account owns data, and must not be used to "force" a deletion.
 - **Sharing:** the account's memberships and reservations on *other* users' lists, and those on its
   own lists, have to go too.
 
 `private.delete_account(uuid)` (migration `20261024120000_account_deletion.sql`, current body in
-`20261107100000_recipient_invites.sql`) already deletes all rows and finally the `auth.users` row
-(profile, identities, sessions, refresh tokens and device proofs cascade) in one transaction. It also deletes the
-account's own email invites (`wishlist_recipient_invites`) and unlinks other accounts' people that
-pointed to it (`people.linked_user_id`). It is not callable by `anon`, `authenticated` or
-`service_role`; it is owned by `postgres`, the role the dashboard SQL editor runs as.
+`20261216120000_account_deletion_purge.sql`) does everything in one transaction, under the
+account's lock:
 
-The app's own order (`SupabaseAccountDeletionRemote.deleteAccount`, develop `7b88fc7`):
+- copies the names of every object in the account's two folders, sub-folders included, into the
+  purge queue `private.storage_purge`;
+- deletes all rows, the account's own email invites (`wishlist_recipient_invites`), its
+  memberships and reservations, and unlinks other accounts' people that pointed to it
+  (`people.linked_user_id`);
+- finally deletes the `auth.users` row (profile, identities, sessions, refresh tokens and device
+  proofs cascade).
 
-1. `gift-photos` folder `<uid>/` emptied (gift, gift idea, person and wish photos), page by page;
-2. `profile-avatars` folder `<uid>/` emptied (profile photos);
-3. `public.delete_my_account()`, which runs `private.delete_account(auth.uid())`.
+From that commit on, no upload into the account's folders is accepted (a trigger on
+`storage.objects` checks the account still exists), its own token reads nothing there, and list
+guests lose access with the wish rows. The `purge-storage` Edge Function then deletes the queued
+objects through the Storage API within minutes and forgets each only once it is really gone.
+Running it again for an account already deleted does nothing and succeeds.
 
-If step 1 or 2 fails, the account and its rows stay and the whole deletion is retried. This runbook
-follows the same order with admin tools: **both buckets must be empty for `<uid>` before the
-account is deleted.**
+It is not callable by `anon`, `authenticated` or `service_role`; it is owned by `postgres`, the role
+the dashboard SQL editor runs as. The app's Settings → Delete account calls the same function
+through `public.delete_my_account()`, for the signed-in account only.
+
+**Do not delete photos by hand first.** A delete guard refuses to remove any photo a live row still
+shows (`storage object in use`); the purge removes them after the rows are gone.
 
 ## Tools and access needed
 
@@ -126,25 +139,39 @@ decision recorded, plan as if the month always runs from R.
 
 ## 2. Verification: confirmation email to the account's address
 
-1. From support@giftiary.app, send a **new** email (not just a reply to the request) to the
-   address stored in `auth.users.email`:
+1. Make up a **reference** for this request: two random words and a 4-digit number (e.g. from a
+   password manager's passphrase generator), such as `maple-orbit-4821`. It is used once, only in
+   this thread, and is not a password: it proves the reply comes from someone who **received** our
+   email at the account's address, which a forged `From:` header cannot. Note it in the log.
+2. From support@giftiary.app, send a **new** email (not just a reply to the request) to the
+   address stored in `auth.users.email`, typed from the lookup result, never copied from the
+   request:
 
    > Subject: Giftiary – fióktörlés megerősítése / Confirm your Giftiary account deletion
    >
    > Kérést kaptunk a Giftiary-fiókod törlésére. Ha valóban törölni szeretnéd, válaszolj erre a
-   > levélre ezzel: „Igen, töröljétek a fiókomat”. A törlés végleges, és nem vonható vissza.
-   > Ha nem te kérted, hagyd figyelmen kívül ezt a levelet. Jelszót vagy kódot soha ne küldj.
+   > levélre ezzel: „Igen, töröljétek a fiókomat”, és írd bele ezt a hivatkozást: <reference>.
+   > A törlés végleges, és nem vonható vissza. Ha nem te kérted, hagyd figyelmen kívül ezt a
+   > levelet. Jelszót vagy kódot soha ne küldj.
    >
    > We received a request to delete your Giftiary account. If you want it deleted, reply to this
-   > email with "Yes, delete my account". Deletion is permanent and cannot be undone. If you did
-   > not ask for this, ignore this email. Never send us a password or code.
+   > email with "Yes, delete my account" and this reference: <reference>. Deletion is permanent and
+   > cannot be undone. If you did not ask for this, ignore this email. Never send us a password or
+   > code.
 
-2. Proceed only when the confirmation arrives **as a reply in that thread, from that address**. Keep
-   the reply in the mailbox until the deletion is completed and logged.
-3. Never ask for a password, sign-in code, screenshot of the app, or identity document by default.
+3. Proceed only when **all** of these hold:
+   - the confirmation arrives as a reply in that thread;
+   - from the account's address;
+   - it contains the reference exactly;
+   - it was sent after our email.
+
+   Keep the reply in the mailbox until the deletion is completed and logged. A reply without the
+   reference, or a new message instead of a reply, does not confirm: ask once more in the same
+   thread.
+4. Never ask for a password, sign-in code, screenshot of the app, or identity document by default.
    If something looks wrong (several conflicting requests, an address you do not recognise as a
    real mailbox), stop and decide case by case.
-4. No confirmation by a few days before D: send the Art. 12(4) answer before D (to the address the
+5. No confirmation by a few days before D: send the Art. 12(4) answer before D (to the address the
    request came from: no deletion, because control of the account's address was not confirmed;
    a later confirmation from that address still works; complaint to the supervisory authority
    (NAIH) and judicial remedy are available). Log it.
@@ -181,28 +208,7 @@ union all select 'profile_avatars_objects', count(*) from storage.objects where 
 the sum of the four `*_with_photo` counts (an unsaved or replaced photo still waiting for cleanup).
 `profile_avatars_objects` may likewise be more than one.
 
-## 4. Delete every photo of the account (Storage API), before the account
-
-Same order as the app. Do **not** go on to step 5 until both checks below return 0.
-
-1. **Gift, gift idea, person and wish photos:** Dashboard → Storage → bucket `gift-photos` → folder `<uid>` →
-   select every file → Delete. The browser shows a limited page of files: repeat until the folder
-   is empty.
-2. **Profile photos:** Dashboard → Storage → bucket `profile-avatars` → folder `<uid>` → select
-   every file → Delete; repeat until the folder is empty.
-3. Confirm with SQL:
-
-   ```sql
-   select
-     (select count(*) from storage.objects where bucket_id = 'gift-photos'     and name like '<uid>/%') as gift_and_person_photos,
-     (select count(*) from storage.objects where bucket_id = 'profile-avatars' and name like '<uid>/%') as profile_photos;
-   -- both must be 0
-   ```
-
-Only the folder named exactly `<uid>` in these two buckets belongs to this account. Never delete
-another folder or bucket.
-
-## 5. Delete the account and its rows (one transaction)
+## 4. Delete the account (one transaction)
 
 In the SQL editor (runs as `postgres`):
 
@@ -212,20 +218,26 @@ select private.delete_account('<uid>'::uuid);
 
 - Do not call `public.delete_my_account()` here: it deletes whoever is signed in and the SQL editor
   has no signed-in user (it raises `not authenticated`).
-- Do not delete the user from Authentication → Users instead.
-- If it raises an error, nothing was deleted (one transaction). Record the error and stop; the
-  photos from step 4 are already gone, so finish within the deadline once the cause is fixed
-  (repeat step 4 first: a device may have uploaded a photo in the meantime).
+- Do not delete the user from Authentication → Users instead, and do not delete photos by hand.
+- If it raises an error, nothing was deleted (one transaction). Record the error and stop.
+  `storage not empty` means the purge is not enabled on this project: see the note at the top.
 
-## 6. Leftover window, then the final check
+## 5. The purge (a few minutes later)
 
-A device of the account that still holds a valid access token can upload a photo for up to the
-JWT expiry (Auth settings, default 3600 s) after step 5: Storage checks only the token. This holds
-for both buckets (a gift or person photo into `gift-photos`, a profile photo into
-`profile-avatars`). Rows cannot come back (the owner foreign keys reject them), but a photo object
-can.
+```sql
+select
+  (select count(*) from private.storage_purge where name like '<uid>/%')        as queued,
+  (select count(*) from storage.objects
+     where bucket_id in ('gift-photos', 'profile-avatars') and name like '<uid>/%') as objects;
+```
 
-Wait at least the JWT expiry (recommended: the next day), then run:
+Both should reach 0 within about 10 minutes (the worker runs every 5). If they do not within an
+hour, check `select * from private.storage_purge_health;` and follow
+[storage-purge.md](storage-purge.md); the deletion itself is done, only its photos are waiting.
+
+## 6. Final check
+
+Run when step 5 shows 0:
 
 ```sql
 select
@@ -247,20 +259,22 @@ select
   (select count(*) from public.wish_reservations where reserver_user_id = '<uid>') as reservations,
   (select count(*) from public.people where linked_user_id = '<uid>')           as linked_from_other_people,
   (select count(*) from private.account_device_proofs where user_id = '<uid>')  as device_proofs,
+  (select count(*) from private.storage_purge where name like '<uid>/%')        as queued_photos,
   (select count(*) from storage.objects where bucket_id = 'gift-photos'     and name like '<uid>/%') as gift_and_person_photos,
   (select count(*) from storage.objects where bucket_id = 'profile-avatars' and name like '<uid>/%') as profile_photos;
 ```
 
-Every column must be 0. If `gift_and_person_photos` or `profile_photos` is not 0, repeat step 4
-for that bucket's `<uid>` folder and run the query again. Any other non-zero value: stop and
-investigate before telling the user it is done. Record in the log only that every counter was 0
-(no file names, no content).
+Every column must be 0. A token of the deleted account that is still valid cannot add a photo
+afterwards (the upload trigger refuses it), so no waiting period is needed. Any non-zero value:
+stop and investigate before telling the user it is done. Record in the log only that every counter
+was 0 (no file names, no content).
 
 ## 7. Close the request
 
 1. Reply to the requester (in their language): the account and its server data, gift, person
    and profile photos included, are deleted; backups made by the hosting provider may still contain them until the
-   normal backup cycle overwrites them; an up-to-date app removes its local copy itself the next
+   normal backup cycle overwrites them (do not promise more than the verified backup facts, and
+   never a guaranteed physical erasure); an up-to-date app removes its local copy itself the next
    time it is opened online; on any device where Giftiary still shows the data, they can clear the
    app's data or uninstall the app.
 2. Log the completed and final-check dates. Set the closure date after the final check and the
@@ -319,21 +333,19 @@ the correspondence was deleted later. No automated deletion job is configured or
 
 ## Maintenance: leftover photo folders
 
-The privacy policy says leftover photos of deleted accounts are deleted through manual maintenance.
-After every deletion (in-app ones included) the same race exists in both buckets, so check
-regularly (recommended: monthly, and before every release):
+Since `20261216120000`, an account's photos are queued in the same transaction as its deletion,
+and no upload into its folders is accepted afterwards, so new leftovers do not arise. Folders
+left by deletions **before** that migration (Q6 of the hosted checks) stay until the owner
+approves their one-time cleanup separately; do not queue or delete them without that approval.
+To see them:
 
 ```sql
-select o.bucket_id, split_part(o.name, '/', 1) as folder, count(*) as objects, max(o.created_at) as newest
+select o.bucket_id, count(distinct split_part(o.name, '/', 1)) as folders, count(*) as objects
 from storage.objects o
 where o.bucket_id in ('gift-photos', 'profile-avatars')
   and not exists (select 1 from auth.users u where u.id::text = split_part(o.name, '/', 1))
-group by 1, 2;
+group by 1;
 ```
-
-Delete each listed folder in its bucket in Dashboard → Storage as in step 4 and log the date. Do
-not delete objects of existing accounts here: a gift or person photo may be uploaded before its row
-is pushed, and the app itself cleans up an existing account's replaced profile photos.
 
 ## Accounts without an email address
 
@@ -383,15 +395,14 @@ owner decide the method before acting. It must not default to passwords, codes o
 
 ## Before the first real request (authorised, hosted)
 
-With the owner's explicit go-ahead for that hosted action only, run this whole runbook once on a
-throwaway account created for it (with at least one gift photo, one person photo, a profile photo
-and a list shared with another test account), and record that every step behaves as written, in
-particular:
+With the owner's explicit go-ahead for that hosted action only, and after the purge rollout in
+[storage-purge.md](storage-purge.md), run this whole runbook once on a throwaway account created
+for it (with at least one gift photo, one person photo, a profile photo and a list shared with
+another test account), and record that every step behaves as written, in particular:
 
-- `select private.delete_account(...)` is allowed in the SQL editor and removes everything;
-- the Storage dashboard deletes every object in a folder with more than one page of files, in
-  both `gift-photos` and `profile-avatars`;
-- the `profile-avatars` bucket exists on the hosted project (migration `20261109100000`);
+- `select private.delete_account(...)` is allowed in the SQL editor and queues the account's
+  objects;
+- the purge empties both folders within minutes (step 5);
 - the step 6 query works on the hosted schema (column names of `auth.*` can change between
   Supabase versions; adjust the query if needed, never the deletion).
 
@@ -400,8 +411,9 @@ particular:
 - **Accounts without an email address:** run the provider checks in "Accounts without an email
   address". Only if such accounts can exist does a verification method need to be decided.
 - **EDPB para. 157** (identity confirmation and the time limit) to be read and a decision recorded.
-- **No admin tooling or automation:** steps 3–6 are manual in the dashboard; there is no tested
-  script with the service-role key, and no scheduled leftover sweep.
+- **Manual steps:** steps 3–6 are run by hand in the SQL editor; the Storage purge itself is
+  automatic (the `purge-storage` function on a 5-minute schedule).
+- **Leftovers from before `20261216120000`:** their one-time cleanup needs its own approval.
 - **Not yet run on the hosted project** (see the dry run above).
 - **Backups:** the hosted backup schedule and retention for the current Supabase plan, and whether
   Storage objects are included, must be confirmed with Supabase.

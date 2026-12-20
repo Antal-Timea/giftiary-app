@@ -3,7 +3,7 @@
 -- its own avatars. Nothing about gift photos, people or sharing becomes visible to anyone else.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(30);
 
 create function pg_temp.as_user(id uuid) returns void language sql as $$
     select set_config('request.jwt.claims', json_build_object('sub', id, 'role', 'authenticated')::text, true)
@@ -131,18 +131,27 @@ select is((select count(*)::int from public.profiles where id = 'aaaaaaaa-aaaa-4
 reset role;
 
 -- The sharing and invite functions return names only: no function hands out a person's photo or an
--- avatar. The only functions reading a photo path are the two of a shared list's wish photos
--- (19_wish_photos), which read wishes.photo_path and nothing else.
+-- avatar. The only functions returning a photo path are the two of a shared list's wish photos
+-- (19_wish_photos), which read wishes.photo_path and nothing else. The Storage delete guard and its
+-- lock triggers (23_storage_purge) compare paths too, but return no more than a yes or no, and
+-- nobody can call them. The missing-photo check (25_missing_photo_paths) returns the caller's own
+-- rows' paths only.
 select is(
     (select coalesce(string_agg(p.proname, ',' order by p.proname), '')
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and p.prosrc ~ '(photo_path|avatar_path)'),
-    'can_read_shared_wish_photo,get_shared_wishlist',
-    'no database function reads a person photo or avatar path; only wish photos of shared lists');
+    'can_read_shared_wish_photo,get_shared_wishlist,lock_named_avatar,lock_named_photo,missing_photo_paths,storage_object_named',
+    'no database function hands out another account''s person photo or avatar path; only wish photos of shared lists and the caller''s own paths');
 select is(
-    (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    (select coalesce(string_agg(p.proname, ',' order by p.proname), '')
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and p.prosrc ~ 'avatar_path'),
-    0, 'and none reads an avatar path');
+    'lock_named_avatar,storage_object_named', 'and only the delete guard and its lock look at an avatar path');
+select ok(
+    (select bool_and(not has_function_privilege(r, f, 'execute'))
+     from unnest(array['anon', 'authenticated', 'service_role']) r,
+          unnest(array['private.storage_object_named(text, text)', 'private.lock_named_photo()', 'private.lock_named_avatar()']) f),
+    'which no API role can call');
 
 select * from finish();
 rollback;

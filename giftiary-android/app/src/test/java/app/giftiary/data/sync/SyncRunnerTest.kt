@@ -1026,7 +1026,7 @@ class SyncRunnerTest {
         activeOwner,
         GiftPhotoSync(
             database.photoTransferDao(), database.giftDao(), database.giftIdeaDao(), database.personDao(), database.wishDao(), database.syncOperationDao(),
-            GiftPhotoFiles(ApplicationProvider.getApplicationContext()), FakeGiftPhotoRemote(), clock,
+            GiftPhotoFiles(ApplicationProvider.getApplicationContext()), FakeGiftPhotoRemote(), backend, clock,
         ),
     )
 

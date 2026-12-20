@@ -56,6 +56,12 @@ class PersonEditorViewModelTest {
         viewModel.save()
         assertTrue(viewModel.uiState.value.showNameRequired)
         assertEquals(EditorStatus.EDITING, viewModel.uiState.value.status)
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.uiState.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.uiState.value.revealFirstError)
+        viewModel.save()
+        assertTrue("a second refusal asks again", viewModel.uiState.value.revealFirstError)
 
         viewModel.onNameChange("A")
         assertFalse(viewModel.uiState.value.showNameRequired)

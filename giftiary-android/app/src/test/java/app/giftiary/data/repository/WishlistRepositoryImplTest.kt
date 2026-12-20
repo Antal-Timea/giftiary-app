@@ -25,6 +25,9 @@ import app.giftiary.domain.repository.WishlistNotFoundException
 import app.giftiary.testing.FakeActiveOwner
 import app.giftiary.testing.MutableClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -349,19 +352,19 @@ class WishlistRepositoryImplTest {
     @Test
     fun `a running single-wishlist observation follows the account`() = runTest {
         val mine = repository.addWishlist(null, "Mine")
-        val observed = MutableStateFlow<Wishlist?>(null)
-        var emissions = 0
+        // Every emission is kept in order, so each step below proves a new emission from the running
+        // collection rather than reading a value or counter published from Room's thread.
+        val emitted = Channel<Wishlist?>(Channel.UNLIMITED)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            repository.observeWishlist(mine.id).collect { observed.value = it; emissions++ }
+            repository.observeWishlist(mine.id).collect { emitted.send(it) }
         }
-        awaitValue(observed) { it == mine }
+        assertEquals(mine, emitted.receiveInRealTime())
 
         activeOwner.ownerId.value = otherOwnerId
-        awaitValue(observed) { it == null }
+        assertNull(emitted.nextChange(previous = mine))
 
         activeOwner.ownerId.value = ownerUserId
-        awaitValue(observed) { it == mine }
-        assertTrue(emissions >= 3)
+        assertEquals(mine, emitted.nextChange(previous = null))
     }
 
     @Test
@@ -470,8 +473,39 @@ class WishlistRepositoryImplTest {
         assertTrue(repository.observeWishes(zoe.id).first().isEmpty())
     }
 
-    private suspend fun <T> awaitValue(flow: MutableStateFlow<T>, condition: (T) -> Boolean) {
-        withContext(Dispatchers.Default.limitedParallelism(1)) { withTimeout(5_000) { flow.first(condition) } }
+    // Room emits on its own executor, so these waits run in real time, not the test's virtual time.
+    private suspend fun <T> ReceiveChannel<T>.receiveInRealTime(): T =
+        withContext(Dispatchers.Default.limitedParallelism(1)) { withTimeout(5_000) { receive() } }
+
+    // Room may emit an unchanged result again; only repeats of the previous value are skipped, and
+    // one timeout bounds the whole wait, however many repeats arrive.
+    private suspend fun <T> ReceiveChannel<T>.nextChange(previous: T, timeoutMillis: Long = 5_000): T =
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(timeoutMillis) {
+                var next = receive()
+                while (next == previous) next = receive()
+                next
+            }
+        }
+
+    @Test
+    fun `the next-change wait skips only repeats and is bounded as a whole`() = runTest {
+        val skipsRepeats = Channel<String?>(Channel.UNLIMITED)
+        listOf("mine", "mine", null).forEach { skipsRepeats.send(it) }
+        assertNull(skipsRepeats.nextChange(previous = "mine"))
+
+        val unexpected = Channel<String?>(Channel.UNLIMITED)
+        listOf("mine", "theirs", null).forEach { unexpected.send(it) }
+        assertEquals("a different value is returned, never skipped", "theirs", unexpected.nextChange(previous = "mine"))
+
+        // Endless repeats must not extend the wait: each one would restart a per-receive timeout.
+        val repeats = Channel<String?>()
+        backgroundScope.launch(Dispatchers.Default) { while (true) repeats.send("mine") }
+        val started = System.nanoTime()
+        val outcome = runCatching { repeats.nextChange(previous = "mine", timeoutMillis = 200) }
+        val waitedMillis = Duration.ofNanos(System.nanoTime() - started).toMillis()
+        assertTrue("timed out: ${outcome.exceptionOrNull()}", outcome.exceptionOrNull() is TimeoutCancellationException)
+        assertTrue("bounded wait, took $waitedMillis ms", waitedMillis < 2_000)
     }
 
     // Room emits on its own executor, so the wait is in real time.

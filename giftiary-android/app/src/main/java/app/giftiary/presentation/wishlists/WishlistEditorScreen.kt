@@ -46,7 +46,10 @@ import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
@@ -82,6 +85,7 @@ fun WishlistEditorScreen(
             onPersonChange = viewModel::onPersonChange,
             onSave = viewModel::save,
             onWriteErrorShown = viewModel::onWriteErrorShown,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
             onDeleteRequested = viewModel::onDeleteRequested,
             onDeleteDismissed = viewModel::onDeleteDismissed,
             onDeleteConfirmed = viewModel::onDeleteConfirmed,
@@ -100,6 +104,7 @@ class WishlistEditorActions(
     val onDeleteRequested: () -> Unit = {},
     val onDeleteDismissed: () -> Unit = {},
     val onDeleteConfirmed: () -> Unit = {},
+    val onFirstErrorRevealed: () -> Unit = {},
 )
 
 @Composable
@@ -163,6 +168,8 @@ fun WishlistEditorScreen(state: WishlistEditorUiState, actions: WishlistEditorAc
 @Composable
 private fun WishlistForm(state: WishlistEditorUiState, actions: WishlistEditorActions, modifier: Modifier = Modifier) {
     val canEdit = state.status == WishlistEditorStatus.EDITING && !state.isBusy
+    val nameFocus = rememberErrorFocus()
+    RevealFirstError(state.revealFirstError, actions.onFirstErrorRevealed, state.showNameRequired to nameFocus)
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -191,7 +198,7 @@ private fun WishlistForm(state: WishlistEditorUiState, actions: WishlistEditorAc
                 value = state.name,
                 onValueChange = actions.onNameChange,
                 label = stringResource(R.string.wishlist_editor_name),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(nameFocus),
                 placeholder = stringResource(R.string.wishlist_editor_name_hint),
                 errorMessage = if (state.showNameRequired) stringResource(R.string.wishlist_editor_name_required) else null,
                 enabled = canEdit,

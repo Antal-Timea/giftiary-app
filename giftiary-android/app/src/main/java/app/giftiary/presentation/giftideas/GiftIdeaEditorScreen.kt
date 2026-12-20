@@ -37,6 +37,7 @@ import app.giftiary.domain.model.Occasion
 import app.giftiary.domain.model.Person
 import app.giftiary.domain.usecase.GiftIdeaInputError
 import app.giftiary.presentation.components.DecoratedPage
+import app.giftiary.presentation.components.ErrorFocus
 import app.giftiary.presentation.components.GiftCutout
 import app.giftiary.presentation.components.GiftiaryAvatar
 import app.giftiary.presentation.components.GiftiaryConfirmDialog
@@ -47,6 +48,8 @@ import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
@@ -91,6 +94,7 @@ fun GiftIdeaEditorScreen(
             onNoteChange = viewModel::onNoteChange,
             onSave = viewModel::save,
             onWriteErrorShown = viewModel::onWriteErrorShown,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
             onDeleteRequested = viewModel::onDeleteRequested,
             onDeleteDismissed = viewModel::onDeleteDismissed,
             onDeleteConfirmed = viewModel::onDeleteConfirmed,
@@ -128,6 +132,7 @@ class GiftIdeaEditorActions(
     val onPhotoCaptured: (String) -> Unit = {},
     val onCaptureCancelled: (String) -> Unit = {},
     val onCameraUnavailable: (String) -> Unit = {},
+    val onFirstErrorRevealed: () -> Unit = {},
     val onPhotoRemoved: () -> Unit = {},
     val onPhotoErrorShown: () -> Unit = {},
 )
@@ -232,6 +237,16 @@ private fun GiftIdeaFormContent(
     // Price and link errors are in the details: they open so the error can be seen.
     val showDetails = detailsShown || state.estimatedPriceError != null || state.actualPriceError != null ||
         GiftIdeaInputError.PRODUCT_URL_INVALID in state.errors
+    val focus = remember { GiftIdeaFocus() }
+    RevealFirstError(
+        state.revealFirstError,
+        actions.onFirstErrorRevealed,
+        (GiftIdeaInputError.NAME_REQUIRED in state.errors) to focus.name,
+        (GiftIdeaInputError.RECIPIENT_REQUIRED in state.errors) to focus.recipient,
+        (state.estimatedPriceError != null) to focus.estimatedPrice,
+        (state.actualPriceError != null) to focus.actualPrice,
+        (GiftIdeaInputError.PRODUCT_URL_INVALID in state.errors) to focus.productUrl,
+    )
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -277,7 +292,7 @@ private fun GiftIdeaFormContent(
                 value = state.name,
                 onValueChange = actions.onNameChange,
                 label = stringResource(R.string.gift_idea_name),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(focus.name),
                 placeholder = stringResource(R.string.gift_idea_name_hint),
                 errorMessage = if (GiftIdeaInputError.NAME_REQUIRED in state.errors) {
                     stringResource(R.string.gift_idea_error_name_required)
@@ -293,7 +308,7 @@ private fun GiftIdeaFormContent(
                 selected = state.selectedRecipient,
                 optionLabel = { it.name },
                 onSelect = actions.onRecipientChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(focus.recipient),
                 enabled = canEdit,
                 errorMessage = if (GiftIdeaInputError.RECIPIENT_REQUIRED in state.errors) {
                     stringResource(R.string.gift_idea_error_recipient_required)
@@ -336,7 +351,7 @@ private fun GiftIdeaFormContent(
             leadingIcon = painterResource(if (showDetails) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
         )
         if (showDetails) {
-            GiftIdeaDetails(state = state, actions = actions, enabled = canEdit, modifier = Modifier.padding(top = GiftiarySpacing.browseGutter))
+            GiftIdeaDetails(state = state, actions = actions, enabled = canEdit, focus = focus, modifier = Modifier.padding(top = GiftiarySpacing.browseGutter))
         }
 
         GiftiaryPrimaryButton(
@@ -352,8 +367,23 @@ private fun GiftIdeaFormContent(
     }
 }
 
+/** The fields a failed save can send focus to. */
+private class GiftIdeaFocus {
+    val name = ErrorFocus()
+    val recipient = ErrorFocus()
+    val estimatedPrice = ErrorFocus()
+    val actualPrice = ErrorFocus()
+    val productUrl = ErrorFocus()
+}
+
 @Composable
-private fun GiftIdeaDetails(state: GiftIdeaEditorUiState, actions: GiftIdeaEditorActions, enabled: Boolean, modifier: Modifier = Modifier) {
+private fun GiftIdeaDetails(
+    state: GiftIdeaEditorUiState,
+    actions: GiftIdeaEditorActions,
+    enabled: Boolean,
+    focus: GiftIdeaFocus,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(GiftiarySpacing.fieldGroup)) {
         Column(verticalArrangement = Arrangement.spacedBy(GiftiarySpacing.s)) {
             Text(text = stringResource(R.string.gift_idea_status), style = GiftiaryType.label, color = GiftiaryTheme.colors.textLabel)
@@ -363,7 +393,7 @@ private fun GiftIdeaDetails(state: GiftIdeaEditorUiState, actions: GiftIdeaEdito
             value = state.estimatedPrice,
             onValueChange = actions.onEstimatedPriceChange,
             label = stringResource(R.string.gift_idea_estimated_price),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(focus.estimatedPrice),
             errorMessage = state.estimatedPriceError?.let { priceErrorText(it, state.estimatedCurrencyCode) },
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -375,7 +405,7 @@ private fun GiftIdeaDetails(state: GiftIdeaEditorUiState, actions: GiftIdeaEdito
                 value = state.actualPrice,
                 onValueChange = actions.onActualPriceChange,
                 label = stringResource(R.string.gift_idea_actual_price),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(focus.actualPrice),
                 errorMessage = state.actualPriceError?.let { priceErrorText(it, state.actualCurrencyCode) },
                 enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -386,7 +416,7 @@ private fun GiftIdeaDetails(state: GiftIdeaEditorUiState, actions: GiftIdeaEdito
             value = state.productUrl,
             onValueChange = actions.onProductUrlChange,
             label = stringResource(R.string.gift_product_url),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(focus.productUrl),
             placeholder = stringResource(R.string.gift_product_url_placeholder),
             errorMessage = if (GiftIdeaInputError.PRODUCT_URL_INVALID in state.errors) stringResource(R.string.product_url_invalid) else null,
             enabled = enabled,

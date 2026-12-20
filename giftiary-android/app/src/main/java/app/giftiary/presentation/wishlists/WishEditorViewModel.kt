@@ -158,6 +158,10 @@ class WishEditorViewModel @AssistedInject constructor(
         }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
     fun save() {
         val state = _uiState.value
         // A photo still being read would be left out; the save waits for it.
@@ -168,7 +172,9 @@ class WishEditorViewModel @AssistedInject constructor(
         val nameRequired = state.name.isBlank()
         val invalidUrl = state.productUrl.isNotBlank() && !ProductUrl.isValid(state.productUrl.trim())
         if (priceError != null || nameRequired || invalidUrl) {
-            _uiState.update { it.copy(priceError = priceError, showNameRequired = nameRequired, showInvalidProductUrl = invalidUrl) }
+            _uiState.update {
+                it.copy(priceError = priceError, showNameRequired = nameRequired, showInvalidProductUrl = invalidUrl, revealFirstError = true)
+            }
             return
         }
         val input = WishInput(
@@ -189,8 +195,8 @@ class WishEditorViewModel @AssistedInject constructor(
                 _uiState.update {
                     when (result) {
                         SaveWishResult.SAVED -> it.copy(status = WishEditorStatus.SAVED)
-                        SaveWishResult.BLANK_NAME -> it.copy(isSaving = false, showNameRequired = true)
-                        SaveWishResult.INVALID_PRODUCT_URL -> it.copy(isSaving = false, showInvalidProductUrl = true)
+                        SaveWishResult.BLANK_NAME -> it.copy(isSaving = false, showNameRequired = true, revealFirstError = true)
+                        SaveWishResult.INVALID_PRODUCT_URL -> it.copy(isSaving = false, showInvalidProductUrl = true, revealFirstError = true)
                     }
                 }
             } catch (e: CancellationException) {
@@ -274,6 +280,8 @@ data class WishEditorUiState(
     val priceError: PriceError? = null,
     /** The product link is not a web address; it is kept as typed so it can be corrected. */
     val showInvalidProductUrl: Boolean = false,
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
     /** The list the wish is on, which it cannot leave; null until known. */

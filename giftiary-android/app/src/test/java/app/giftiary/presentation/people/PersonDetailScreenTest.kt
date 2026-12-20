@@ -60,6 +60,10 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import app.giftiary.testing.textColor
+import app.giftiary.presentation.theme.GiftiaryColors
+import app.giftiary.presentation.theme.LightGiftiaryColors
+import app.giftiary.presentation.theme.DarkGiftiaryColors
 
 /** The phone Person detail: its no-photo hero, the next occasion, its sections and what each action opens. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
@@ -435,5 +439,18 @@ class PersonDetailScreenTest {
         val groups = historyGroups(listOf(a, b, c))
         assertEquals(listOf(2026, 2025), groups.map { it.year })
         assertEquals(listOf("B", "C"), groups.first().gifts.map { it.gift.name })
+    }
+
+    @Test
+    fun `an occasion without ideas says so in the attention coral on its band, light`() = assertNoIdeasColour(LightGiftiaryColors)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `an occasion without ideas says so in the attention coral on its band, dark`() = assertNoIdeasColour(DarkGiftiaryColors)
+
+    private fun assertNoIdeasColour(colors: GiftiaryColors) {
+        showDetail(loaded())
+
+        assertEquals(colors.attentionText, compose.onNodeWithText("No ideas yet", useUnmergedTree = true).textColor())
     }
 }

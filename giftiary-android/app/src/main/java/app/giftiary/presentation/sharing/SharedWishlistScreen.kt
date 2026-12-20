@@ -250,10 +250,12 @@ private fun SharedWishes(
         }
         if (isRefreshing) {
             item {
+                val label = stringResource(R.string.progress_refreshing)
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = GiftiarySpacing.browseGutter, vertical = GiftiarySpacing.s),
+                        .padding(horizontal = GiftiarySpacing.browseGutter, vertical = GiftiarySpacing.s)
+                        .semantics { contentDescription = label },
                     color = colors.primaryAction,
                     trackColor = colors.divider,
                 )
@@ -338,7 +340,7 @@ private fun Reservation(
                         contentDescription = description
                         stateDescription = available
                     },
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.primaryAction),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.primaryActionText),
                 contentPadding = PaddingValues(horizontal = GiftiarySpacing.s),
             ) {
                 Icon(painterResource(R.drawable.ic_gift_reserve), contentDescription = null, modifier = Modifier.size(14.dp))
@@ -397,9 +399,15 @@ internal fun ReservedTag() {
     }
 }
 
+// Only the guest's own reserve or release is in progress here, so the name tells nothing new.
 @Composable
 private fun ReservationProgress() {
-    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = GiftiaryTheme.colors.primaryAction, strokeWidth = 2.dp)
+    val label = stringResource(R.string.progress_reservation)
+    CircularProgressIndicator(
+        modifier = Modifier.size(18.dp).semantics { contentDescription = label },
+        color = GiftiaryTheme.colors.primaryAction,
+        strokeWidth = 2.dp,
+    )
 }
 
 @Composable

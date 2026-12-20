@@ -114,7 +114,20 @@ class AccountNavigationTest {
         passwordChanged: Boolean = false,
         deletion: AccountDeletionState = AccountDeletionState.Idle,
         showOnboarding: Boolean = false,
-    ) = gateScreen(session, recovery, passwordChanged, deletion, showOnboarding)
+        termsAcceptedBy: Set<UUID> = setOf(anna.id),
+    ) = gateScreen(session, recovery, passwordChanged, deletion, showOnboarding, termsAcceptedBy)
+
+    @Test
+    fun `an open account waits behind the Terms until that account accepted them on this device`() {
+        val bob = AuthUser(UUID.randomUUID(), "bob@example.com")
+        assertEquals(GateScreen.Terms(bob), gate(OwnerSessionState.Ready(bob)))
+        assertEquals(GateScreen.Terms(anna), gate(OwnerSessionState.Ready(anna), termsAcceptedBy = emptySet()))
+        assertEquals(GateScreen.SignIn, gate(OwnerSessionState.SignedOut, termsAcceptedBy = emptySet()))
+        assertEquals(
+            GateScreen.AccountDeleted,
+            gate(OwnerSessionState.Ready(anna), deletion = AccountDeletionState.Deleted, termsAcceptedBy = emptySet()),
+        )
+    }
 
     @Test
     fun `only an open account gets the app graph, signed out it is sign-in or the introduction`() {
@@ -141,5 +154,22 @@ class AccountNavigationTest {
         )
         assertEquals(GateScreen.AccountDeleted, gate(OwnerSessionState.SignedOut, deletion = AccountDeletionState.Deleted))
         assertEquals(GateScreen.SignIn, gate(OwnerSessionState.SignedOut))
+    }
+
+    @Test
+    fun `an unconfirmed deletion covers the app, and a deletion that did not happen is said before the account opens again`() {
+        val ready = OwnerSessionState.Ready(anna)
+        assertEquals(
+            GateScreen.FinishingDeletion(AccountDeletionFailure.UNCONFIRMED),
+            gate(OwnerSessionState.SignedOut, deletion = AccountDeletionState.FinishFailed(AccountDeletionFailure.UNCONFIRMED)),
+        )
+        assertEquals(GateScreen.AccountNotDeleted, gate(ready, deletion = AccountDeletionState.NotDeleted))
+        assertEquals(GateScreen.App(anna), gate(ready))
+    }
+
+    @Test
+    fun `waiting for a new sign-in shows the sign-in screens, and another account opens as usual`() {
+        assertEquals(GateScreen.SignIn, gate(OwnerSessionState.SignedOut, deletion = AccountDeletionState.AwaitingSignIn))
+        assertEquals(GateScreen.App(anna), gate(OwnerSessionState.Ready(anna), deletion = AccountDeletionState.AwaitingSignIn))
     }
 }

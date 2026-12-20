@@ -109,6 +109,12 @@ class WishlistEditorViewModelTest {
         assertTrue(viewModel.uiState.value.showNameRequired)
         assertEquals(WishlistEditorStatus.EDITING, viewModel.uiState.value.status)
         assertTrue(wishlists.currentWishlists.isEmpty())
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.uiState.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.uiState.value.revealFirstError)
+        viewModel.save()
+        assertTrue("a second refusal asks again", viewModel.uiState.value.revealFirstError)
     }
 
     @Test

@@ -1,15 +1,22 @@
 package app.giftiary.data.remote
 
+import app.giftiary.data.photos.GiftPhotoFiles
 import app.giftiary.data.remote.dto.RemoteGift
 import app.giftiary.data.remote.dto.RemoteGiftIdea
 import app.giftiary.data.remote.dto.RemoteOccasion
 import app.giftiary.data.remote.dto.RemotePerson
+import app.giftiary.data.remote.dto.RemotePhotoReference
 import app.giftiary.data.remote.dto.RemoteRow
 import app.giftiary.data.remote.dto.RemoteSyncMutation
 import app.giftiary.data.remote.dto.RemoteWish
 import app.giftiary.data.remote.dto.RemoteWishlist
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 
 /**
@@ -73,6 +80,68 @@ class SupabaseRemoteReader(
         if (row.sourceGiftIdeaId != giftIdeaId) throw RemoteException(RemoteFailure.SERVER)
         requireOwner(account, row.ownerUserId)
         return row
+    }
+
+    override suspend fun findPhotoReferences(account: RemoteAccount, paths: Collection<String>): Set<String> {
+        val named = HashSet<String>()
+        for (chunk in paths.toSet().chunked(PHOTO_PATHS_PER_REQUEST)) {
+            for (table in PHOTO_TABLES) {
+                // Paged like a full read: a page cut short by the server must not hide a row
+                // that still names the photo.
+                clients.call(account) { client ->
+                    var after: UUID? = null
+                    val seen = HashSet<UUID>()
+                    while (true) {
+                        val page = client.from(table).select(Columns.list("id", "owner_user_id", "photo_path")) {
+                            filter {
+                                eq("owner_user_id", account.ownerUserId)
+                                isIn("photo_path", chunk)
+                                after?.let { gt("id", it) }
+                            }
+                            order("id", Order.ASCENDING)
+                            limit(pageSize.toLong())
+                        }.decodeList<RemotePhotoReference>()
+                        if (page.isEmpty()) break
+                        page.forEach { row ->
+                            requireOwner(account, row.ownerUserId)
+                            // An answer naming a path that was not asked about cannot be trusted
+                            // to have named those that were.
+                            if (row.photoPath !in chunk || !seen.add(row.id)) throw RemoteException(RemoteFailure.SERVER)
+                            named += row.photoPath
+                        }
+                        after = page.last().id
+                    }
+                }
+            }
+        }
+        return named
+    }
+
+    override suspend fun findMissingPhotos(account: RemoteAccount, after: String?): List<String>? {
+        val page = clients.call(account) { client ->
+            try {
+                client.postgrest.rpc(
+                    "missing_photo_paths",
+                    buildJsonObject {
+                        put("p_after", after)
+                        put("p_limit", MISSING_PHOTOS_PAGE)
+                    },
+                ).decodeList<String>()
+            } catch (e: PostgrestRestException) {
+                // PostgREST's "no such function": a backend from before the function.
+                if (e.code == "PGRST202") null else throw e
+            }
+        } ?: return null
+        // Only this account's own photo paths, in order after the cursor: anything else means the
+        // answer is not the one asked for, and nothing may be uploaded on its word.
+        if (page.size > MISSING_PHOTOS_PAGE) throw RemoteException(RemoteFailure.SERVER)
+        var previous = after
+        for (path in page) {
+            if (GiftPhotoFiles.ownerOf(path) != account.ownerUserId) throw RemoteException(RemoteFailure.SERVER)
+            if (previous != null && path <= previous) throw RemoteException(RemoteFailure.SERVER)
+            previous = path
+        }
+        return page
     }
 
     override suspend fun findMutation(account: RemoteAccount, mutationId: UUID): RemoteSyncMutation? {
@@ -146,5 +215,11 @@ class SupabaseRemoteReader(
     companion object {
         // Below the default PostgREST response cap of Supabase projects (1000 rows).
         const val PAGE_SIZE = 500
+
+        // Keeps a lookup's URL short: a path is about 80 characters once quoted.
+        const val PHOTO_PATHS_PER_REQUEST = 40
+
+        /** The tables whose rows name photos in the gift photo bucket. */
+        val PHOTO_TABLES = listOf("gifts", "gift_ideas", "people", "wishes")
     }
 }

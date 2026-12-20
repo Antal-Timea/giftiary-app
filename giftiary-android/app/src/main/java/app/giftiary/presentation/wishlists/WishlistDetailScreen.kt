@@ -299,7 +299,7 @@ private fun WishesHeading(onAddWish: () -> Unit) {
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .semantics { contentDescription = addDescription },
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.primaryAction),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.primaryActionText),
                 contentPadding = PaddingValues(horizontal = GiftiarySpacing.s),
             ) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(13.dp))

@@ -70,6 +70,12 @@ class WishViewModelsTest {
         assertTrue(viewModel.uiState.value.showNameRequired)
         assertEquals(PriceError.NEGATIVE, viewModel.uiState.value.priceError)
         assertTrue(repository.currentWishes.isEmpty())
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.uiState.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.uiState.value.revealFirstError)
+        viewModel.save()
+        assertTrue("a second refusal asks again", viewModel.uiState.value.revealFirstError)
         viewModel.onPriceChange("5")
         assertNull(viewModel.uiState.value.priceError)
     }

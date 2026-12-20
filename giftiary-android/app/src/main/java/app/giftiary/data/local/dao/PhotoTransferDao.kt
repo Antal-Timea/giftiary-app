@@ -6,7 +6,9 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import app.giftiary.data.local.entity.PhotoTransferEntity
 import app.giftiary.data.local.entity.PhotoTransferKind
+import app.giftiary.data.local.entity.SyncEntityType
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 import java.util.UUID
 
 @Dao
@@ -34,6 +36,37 @@ interface PhotoTransferDao {
             "OR EXISTS(SELECT 1 FROM wish WHERE ownerUserId = :ownerUserId AND photoPath = :path)",
     )
     suspend fun isNamed(path: String, ownerUserId: UUID): Boolean
+
+    @Query("DELETE FROM photo_transfer WHERE path = :path AND ownerUserId = :ownerUserId AND kind = 'UPLOAD'")
+    suspend fun deleteUpload(path: String, ownerUserId: UUID): Int
+
+    /** Queues the deletion of an uploaded object no row here names, in one statement with that check. */
+    @Query(
+        "INSERT OR IGNORE INTO photo_transfer (path, ownerUserId, entityType, entityId, kind, createdAt, attemptCount, lastErrorCode) " +
+            "SELECT :path, :ownerUserId, :entityType, :entityId, 'DELETE', :now, 0, NULL WHERE NOT (" +
+            "EXISTS(SELECT 1 FROM gift WHERE ownerUserId = :ownerUserId AND photoPath = :path) " +
+            "OR EXISTS(SELECT 1 FROM gift_idea WHERE ownerUserId = :ownerUserId AND photoPath = :path) " +
+            "OR EXISTS(SELECT 1 FROM person WHERE ownerUserId = :ownerUserId AND photoPath = :path) " +
+            "OR EXISTS(SELECT 1 FROM wish WHERE ownerUserId = :ownerUserId AND photoPath = :path))",
+    )
+    suspend fun queueUnnamedDeletion(path: String, ownerUserId: UUID, entityType: SyncEntityType, entityId: UUID, now: Instant): Long
+
+    /**
+     * Queues [path]'s upload again, for a stale reference: only while a row of the owner that is not
+     * deleted names it and no transfer for it waits. One statement, so a removal committing
+     * meanwhile (which queues the photo's deletion) is never overwritten, and a second call queues
+     * nothing. Returns -1 when nothing was queued.
+     */
+    @Query(
+        "INSERT OR IGNORE INTO photo_transfer (path, ownerUserId, entityType, entityId, kind, createdAt, attemptCount, lastErrorCode) " +
+            "SELECT :path, :ownerUserId, entityType, entityId, 'UPLOAD', :now, 0, NULL FROM (" +
+            "SELECT 'GIFT' AS entityType, id AS entityId FROM gift WHERE ownerUserId = :ownerUserId AND photoPath = :path AND deletedAt IS NULL " +
+            "UNION ALL SELECT 'GIFT_IDEA', id FROM gift_idea WHERE ownerUserId = :ownerUserId AND photoPath = :path AND deletedAt IS NULL " +
+            "UNION ALL SELECT 'PERSON', id FROM person WHERE ownerUserId = :ownerUserId AND photoPath = :path AND deletedAt IS NULL " +
+            "UNION ALL SELECT 'WISH', id FROM wish WHERE ownerUserId = :ownerUserId AND photoPath = :path AND deletedAt IS NULL" +
+            ") LIMIT 1",
+    )
+    suspend fun queueRecoveryUpload(path: String, ownerUserId: UUID, now: Instant): Long
 
     @Query("SELECT path FROM photo_transfer WHERE ownerUserId = :ownerUserId")
     suspend fun getPaths(ownerUserId: UUID): List<String>

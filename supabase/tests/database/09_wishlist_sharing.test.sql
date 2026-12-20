@@ -39,17 +39,19 @@ select is(
      where tablename in ('wishlist_invites', 'wishlist_members', 'wish_reservations')),
     0, 'no sharing table is published to realtime');
 select is(
-    (select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and not prosecdef),
-    0, 'every API function is security definer');
+    (select coalesce(string_agg(proname, ',' order by proname), '') from pg_proc
+     where pronamespace = 'public'::regnamespace and not prosecdef),
+    'missing_photo_paths', 'every API function is security definer but the missing-photo check, which reads only through RLS');
 select is(
     (select count(*)::int from pg_proc
      where pronamespace = 'public'::regnamespace and (proconfig is null or not ('search_path=""' = any (proconfig)))),
     0, 'every API function runs with an empty search_path');
--- The one exception is the device proof question, asked when the account's session is gone.
+-- The exceptions are the device proof and deletion outcome questions, asked when the account's
+-- session may be gone; each answers only about a secret the caller holds.
 select is(
-    (select array_agg(proname::text) from pg_proc
+    (select array_agg(proname::text order by proname) from pg_proc
      where pronamespace = 'public'::regnamespace and has_function_privilege('anon', oid, 'execute')),
-    array['device_proof_is_live'], 'anon can execute no API function but the device proof question');
+    array['account_deletion_outcome', 'device_proof_is_live'], 'anon can execute no API function but the device proof and deletion outcome questions');
 select is(
     (select count(*)::int from pg_proc p, aclexplode(p.proacl) a
      where p.pronamespace = 'public'::regnamespace and a.grantee = 0),
@@ -57,11 +59,12 @@ select is(
 select is(
     (select count(*)::int from pg_proc
      where pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', oid, 'execute')),
-    20, 'signed-in users can execute exactly the sixteen sharing functions, the account deletion, the two device proof calls and the wish photo check');
+    26, 'signed-in users can execute exactly the sixteen sharing functions, the four account deletion calls, the two device proof calls, the wish photo check, the two own-storage checks and the missing-photo check');
 select is(
-    (select count(*)::int from pg_proc
+    (select coalesce(string_agg(proname, ',' order by proname), '') from pg_proc
      where pronamespace = 'public'::regnamespace and has_function_privilege('service_role', oid, 'execute')),
-    0, 'service_role does not call the user functions');
+    'storage_purge_claim,storage_purge_health,storage_purge_settle',
+    'service_role calls no user function, only the Storage purge worker''s three');
 select is(
     (select count(*)::int from pg_proc
      where oid in ('private.wishlist_capacity_key(uuid)'::regprocedure, 'private.active_reservation_holder(uuid)'::regprocedure)

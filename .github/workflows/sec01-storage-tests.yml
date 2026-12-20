@@ -1,0 +1,478 @@
+name: SEC-01 storage deletion tests
+
+# SEC-01 (docs/audit/2026-12-15-sec-01-implementation.md): the account deletion and Storage race
+# tests against a local Supabase stack on the runner, isolated as in C2a (tools/c2, PR #47): its
+# own project and network, every published port on loopback, checked before any test, and
+# everything of it removed afterwards. No emulator, no build, no hosted backend, no secrets, no
+# artifacts. The stack first starts without the fix's two migrations, to reproduce the finding
+# through the real Storage API; then the migrations are applied, the purge-storage function is
+# served with the stack's own local key and a per-run trigger secret, and the full pgTAP suite,
+# the function's tests, the two-session SQL races and the real-API races (option A1, the
+# server-side purge, docs/operations/storage-purge.md) run. It runs only when the reviewed label is added to an
+# unmerged pull request from this repository, one run per approval, with no retry.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  sec01:
+    if: github.event.label.name == 'sec01-storage-tests' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_OS: "26.04"
+      SUPABASE_CLI_VERSION: 2.121.0
+      SUPABASE_CLI_SHA256: 4b481189efbdc57cf2d37bdee5f1a0d29574314398564b32a6dfb76c0fcf275f
+      FIX_MIGRATIONS: 20261215120000_account_deletion_storage.sql 20261216120000_account_deletion_purge.sql 20261217100000_missing_photo_paths.sql
+      # The exact counts each stage must report: fewer means a test or a file did not run.
+      TOOLING_TESTS: 60
+      FUNCTION_TESTS: 21
+      PGTAP_FILES: 26
+      PGTAP_TESTS: 1054
+      BEFORE_CHECKS: 4
+      SQL_CHECKS: 23
+      # 42 before H was split into its three cases (schedules active, 503 never run, 200 after a run).
+      AFTER_CHECKS: 44
+    steps:
+      # The work deadline counts from here, so the setup steps and cleanup share the 30-minute cap.
+      - name: Job clock
+        run: echo "SEC01_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      # The owner approves one exact commit: the repository variable SEC01_APPROVED_HEAD holds it,
+      # and a label on any other head ends the run here, before anything is installed or started.
+      - name: Approved head
+        timeout-minutes: 1
+        env:
+          APPROVED_HEAD: ${{ vars.SEC01_APPROVED_HEAD }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$APPROVED_HEAD" =~ ^[0-9a-f]{40}$ ]] && [ "$APPROVED_HEAD" = "$HEAD_SHA" ]; then
+            echo "approved head: yes"
+          else
+            echo "approved head: no (SEC01_APPROVED_HEAD is unset or names another commit)"
+            exit 1
+          fi
+
+      # The approved commit itself, not GitHub's merge with the base branch.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+
+      - name: Stack, reproduction, pgTAP and races
+        run: |
+          # Every phase records its outcome. A failure of the stack or its isolation ends the run;
+          # a failed test is recorded and the other tests still run, for the evidence. Cleanup runs
+          # from the EXIT trap in every case: it ends this run's own processes (a best-effort /proc
+          # scan, not proof that every descendant ended), stops the stack and checks that no
+          # container, volume or network of it is listed. Only fixed words, numbers and
+          # whitelisted lines are printed: never a key, token, password, email or id.
+          set +e
+          umask 077
+          job_start="${SEC01_JOB_START:?}"
+          summary="$GITHUB_STEP_SUMMARY"
+          results="$RUNNER_TEMP/results.md"
+          samples="$RUNNER_TEMP/samples.csv"
+          pgids="$RUNNER_TEMP/pgids"
+          abort="$RUNNER_TEMP/abort"
+          BIN="$RUNNER_TEMP/bin"
+          STACK="$RUNNER_TEMP/sec01stack"
+          PROJECT=giftiary-sec01
+          # A user-defined network whose published ports default to 127.0.0.1 (Docker's
+          # com.docker.network.bridge.host_binding_ipv4); the CLI joins it through --network-id,
+          # publishes without a host IP, and so binds loopback only. Its name matches the project.
+          NETWORK="sec01net_$PROJECT"
+          network_created=''
+          : > "$results"; : > "$samples"; : > "$pgids"
+          failed=''
+          sampler_pid=''
+          phase_pid=''
+          stack_started=''
+          cleaned=''
+          main_pid=$$
+          owner_token=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+
+          # The 30-minute cap: 60 s before the job clock (set-up), then the work, then 300 s kept
+          # for cleanup and the summary.
+          deadline=$(( 1800 - 60 - 300 ))
+          cleanup_end=$(( 1800 - 60 - 20 ))
+          min_available_mb=600
+          min_free_mb=2048
+
+          elapsed() { echo $(( $(date +%s) - job_start )); }
+          record() { echo "- $1 (at $(elapsed) s)" >> "$results"; }
+          fail() { [ -n "$failed" ] || failed="$1"; record "**FAILED: $1**"; }
+          die() { fail "$1"; exit 1; }
+          section() { { echo "### $1"; echo '```'; cat; echo '```'; } >> "$summary"; }
+          numeric() { case "$1" in ''|*[!0-9]*) return 1;; esac; }
+          available_mb() { free -m | awk '/^Mem:/{print $7}'; }
+          free_mb() {
+            local bytes
+            bytes=$(timeout 15 df -B1 --output=avail / | tail -1 | tr -d ' ')
+            numeric "$bytes" || return 1
+            echo $(( bytes / 1048576 ))
+          }
+          proc_ok() { [ -r "/proc/$$/environ" ] && [ -r "/proc/$$/stat" ]; }
+          owned_pids() { grep -l -s -a -F "SEC01_OWNER=$owner_token" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3; }
+          group_pids() {
+            local list="${1:-$(tr '\n' ' ' < "$pgids")}"
+            [ -n "${list// /}" ] || return 0
+            cat /proc/[0-9]*/stat 2>/dev/null | awk -v list="$list" '
+              BEGIN { n = split(list, a, " "); for (i = 1; i <= n; i++) g[a[i]] = 1 }
+              { pid = $1; sub(/^.*\) /, ""); split($0, f, " "); if (f[3] in g) print pid }'
+          }
+          owned_all() { { owned_pids; group_pids; } | sort -un; }
+
+          check_sampler() {
+            local last t ram disk
+            kill -0 "$sampler_pid" 2>/dev/null || { echo 'sampler: not running' > "$abort"; return 1; }
+            last=$(tail -1 "$samples")
+            IFS=, read -r t ram disk <<< "$last"
+            numeric "$t" && numeric "$ram" && numeric "$disk" || { echo 'sampler: last sample not numeric' > "$abort"; return 1; }
+            [ $(( $(elapsed) - t )) -le 20 ] || { echo 'sampler: no sample for 20 s' > "$abort"; return 1; }
+          }
+
+          # Runs a command for at most $1 seconds, never past the deadline, in its own process
+          # group with the run marker; SIGKILL 5 s after SIGTERM.
+          bounded() {
+            local limit="$1" left status; shift
+            left=$(( deadline - $(elapsed) ))
+            if [ "$left" -lt 1 ]; then echo 'deadline reached' > "$abort"; return 124; fi
+            [ "$limit" -gt "$left" ] && limit="$left"
+            SEC01_OWNER="$owner_token" setsid timeout --kill-after=5 "$limit" "$@" < /dev/null &
+            phase_pid=$!
+            echo "$phase_pid" >> "$pgids"
+            while kill -0 "$phase_pid" 2>/dev/null; do
+              check_sampler || die "$(cat "$abort")"
+              sleep 2 & wait $!
+            done
+            wait "$phase_pid"; status=$?
+            [ -n "$(group_pids "$phase_pid")" ] || sed -i "/^$phase_pid\$/d" "$pgids"
+            phase_pid=''
+            return "$status"
+          }
+
+          gate() {
+            local ram disk
+            check_sampler || die "$(cat "$abort")"
+            ram=$(available_mb); disk=$(free_mb)
+            numeric "$ram" && numeric "$disk" || die "$3: no numeric memory or disk reading"
+            [ "$ram" -ge "$1" ] || die "$3: $ram MB available, $1 MB needed"
+            [ "$disk" -ge "$2" ] || die "$3: $disk MB free, $2 MB needed"
+            record "gate $3: $ram MB available, $disk MB free"
+          }
+
+          end_owned() {
+            local pids found
+            if ! proc_ok; then fail 'cleanup UNSAFE: /proc unreadable, the processes of this run could not be checked'; return 1; fi
+            pids=$(owned_all); found=$(echo $pids | wc -w)
+            while read -r g; do kill -TERM -- "-$g" 2>/dev/null; done < "$pgids"
+            [ -n "$pids" ] && kill -TERM $pids 2>/dev/null
+            for _ in $(seq 1 15); do [ -z "$(owned_all)" ] || [ "$(cleanup_left)" -lt 30 ] && break; sleep 1; done
+            while read -r g; do kill -KILL -- "-$g" 2>/dev/null; done < "$pgids"
+            pids=$(owned_all)
+            [ -n "$pids" ] && kill -KILL $pids 2>/dev/null
+            for _ in $(seq 1 5); do [ -z "$(owned_all)" ] || [ "$(cleanup_left)" -lt 10 ] && break; sleep 1; done
+            pids=$(owned_all)
+            if [ -n "$pids" ]; then fail "cleanup UNSAFE: $(echo $pids | wc -w) process(es) of this run still found after SIGKILL"; return 1; fi
+            record "cleanup: $found process(es) of this run were found; after the signals the scan finds none by the run marker or in the $(grep -c . "$pgids") process group(s) still listed (best effort, not proof of every descendant)"
+          }
+
+          cleanup_left() { echo $(( cleanup_end - $(elapsed) )); }
+          ctimeout() {
+            local limit="$1" left; shift
+            left=$(( $(cleanup_left) - 5 ))
+            if [ "$left" -lt 1 ]; then record "cleanup: no time left for $1 $2"; return 125; fi
+            [ "$limit" -gt "$left" ] && limit="$left"
+            timeout --kill-after=5 "$limit" "$@"
+          }
+          tmo=timeout
+
+          project_objects() {
+            local c v n
+            c=$($tmo 30 docker ps -aq --filter "name=_$PROJECT") || return 1
+            v=$($tmo 30 docker volume ls -q --filter "name=_$PROJECT") || return 1
+            n=$($tmo 30 docker network ls -q --filter "name=_$PROJECT") || return 1
+            printf '%s\n%s\n%s\n' "$c" "$v" "$n" | awk 'NF { k++ } END { print k + 0 }'
+          }
+
+          listeners() {
+            local out
+            out=$(timeout 15 ss -Hltn) || return 1
+            echo "$out" | awk '{print $4}'
+          }
+
+          # A test's output, whitelisted: check lines, evidence lines, the tally and a refusal.
+          checks() {
+            grep -E '^(PASS|FAIL) [ -~]{1,240}$|^EVIDENCE [ -~]{1,240}$|^[0-9]+/[0-9]+ PASS$|^refused: [ -~]{1,160}$' "$1"
+          }
+
+          # A race script's result: exit 0 and exactly its expected tally. A script that stopped
+          # without a tally is named by its exception class only, never its message.
+          outcome() {
+            local log="$1" expected="$2" what="$3" status="$4" tally crash
+            tally=$(grep -E '^[0-9]+/[0-9]+ PASS$' "$log" | tail -1)
+            if [ -z "$tally" ]; then
+              crash=$(sed -nE 's/^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt))(: .*)?$/\1/p' "$log" | tail -1)
+              fail "$what: no tally, the script stopped (${crash:-no exception named}, exit $status)"
+            elif [ "$status" -eq 0 ] && [ "$tally" = "$expected/$expected PASS" ]; then
+              record "$what: $tally"
+            else
+              fail "$what: $tally, expected $expected/$expected PASS (exit $status)"
+            fi
+          }
+
+          cleanup() {
+            local status=$? left
+            [ -n "$cleaned" ] && return
+            cleaned=yes
+            trap - EXIT TERM INT
+            tmo=ctimeout
+            [ -n "$sampler_pid" ] && kill "$sampler_pid" 2>/dev/null
+            end_owned || record 'cleanup: stopping the stack although processes of this run may still be running'
+            if [ -n "$stack_started" ]; then
+              if SEC01_OWNER="$owner_token" ctimeout 150 "$BIN/supabase" stop --no-backup --workdir "$STACK" > /dev/null 2>&1 < /dev/null; then
+                record 'cleanup: supabase stop --no-backup finished'
+              else
+                fail 'cleanup: supabase stop'
+              fi
+            fi
+            if [ -n "$network_created" ]; then
+              ctimeout 30 docker network rm "$NETWORK" > /dev/null 2>&1 || fail "cleanup: docker network rm $NETWORK"
+            fi
+            if [ -n "$stack_started$network_created" ]; then
+              if left=$(project_objects); then
+                if [ "$left" -eq 0 ]; then record "cleanup: no container, volume or network of $PROJECT left"; else fail "cleanup: $left container(s), volume(s) or network(s) of $PROJECT left"; fi
+              else
+                fail 'cleanup: a docker listing failed or had no time, so no proof that the project is gone'
+              fi
+              [ -z "$(owned_all)" ] || end_owned
+            fi
+            if [ -s "$samples" ]; then
+              {
+                echo "samples: $(wc -l < "$samples")"
+                sort -t, -k2 -n "$samples" | head -1 | awk -F, '{print "lowest available memory: " $2 " MB at " $1 " s"}'
+                sort -t, -k3 -n "$samples" | head -1 | awk -F, '{print "lowest free disk: " $3 " MB at " $1 " s"}'
+              } | section 'Memory and disk during the run (sampled every 5 s)'
+            else
+              fail 'memory samples (none recorded)'
+            fi
+            [ "$status" -ne 0 ] && [ -z "$failed" ] && fail "unexpected exit status $status"
+            {
+              echo '## Phases'
+              cat "$results"
+              echo
+              if [ -z "$failed" ]; then echo "**All phases passed, $(elapsed) s after the job clock.**"; else echo "**FAILED at: $failed.**"; fi
+            } >> "$summary"
+            cat "$summary"
+            [ -z "$failed" ] && exit 0
+            exit 1
+          }
+          trap cleanup EXIT
+          trap 'fail "$(cat "$abort" 2>/dev/null || echo "cancelled or timed out (signal)")"; exit 1' TERM INT
+
+          (
+            while true; do
+              ram=$(available_mb); disk=$(free_mb); t=$(elapsed)
+              echo "$t,${ram:-x},${disk:-x}" >> "$samples"
+              if ! numeric "$ram" || ! numeric "$disk" || [ "$ram" -lt "$min_available_mb" ] || [ "$disk" -lt "$min_free_mb" ]; then
+                echo "threshold: ${ram:-no reading} MB available, ${disk:-no reading} MB free" > "$abort"
+                kill -TERM "$main_pid"
+                exit 0
+              fi
+              sleep 5
+            done
+          ) &
+          sampler_pid=$!
+          sleep 1
+
+          # ---- Stage 0: runner identity, dependencies and resources ----
+          . /etc/os-release
+          [ "$VERSION_ID" = "$EXPECTED_OS" ] || die "runner OS $VERSION_ID, expected $EXPECTED_OS"
+          python_version=$(python -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          [ "$python_version" = 3.12 ] || die "python $python_version, expected 3.12"
+          docker_version=$(bounded 30 docker version --format '{{.Server.Version}}')
+          [ -n "$docker_version" ] || die 'docker server version'
+          record "runner: ubuntu $VERSION_ID, ${ImageVersion:-unknown image}; python $python_version, docker $docker_version"
+          gate 3000 8192 'stage 0'
+          proc_ok || die '/proc unreadable: cleanup could not prove anything'
+          SEC01_OWNER="$owner_token" setsid sleep 120 < /dev/null &
+          canary=$!
+          echo "$canary" >> "$pgids"
+          sleep 1
+          owned_pids | grep -qx "$canary" || die 'self-test: the run marker does not find a marked process'
+          group_pids | grep -qx "$canary" || die 'self-test: the process-group check does not find a group member'
+          kill -TERM -- "-$canary" 2>/dev/null; wait "$canary" 2>/dev/null
+          [ -z "$(owned_all)" ] || die 'self-test: the canary is still found after it ended'
+          sed -i "/^$canary\$/d" "$pgids"
+          record 'self-test: the run marker and the process-group check both find, and then lose, a canary process'
+
+          # ---- Stage 1: the stack, without the fix's migration ----
+          mkdir -p "$BIN" || die 'bin folder'
+          bounded 180 curl -fsSL -o "$RUNNER_TEMP/supabase.tar.gz" \
+            "https://github.com/supabase/cli/releases/download/v$SUPABASE_CLI_VERSION/supabase_linux_amd64.tar.gz" || die 'download supabase cli'
+          echo "$SUPABASE_CLI_SHA256  $RUNNER_TEMP/supabase.tar.gz" > "$RUNNER_TEMP/supabase.sha256"
+          bounded 30 sha256sum -c --quiet "$RUNNER_TEMP/supabase.sha256" > /dev/null 2>&1 || die 'checksum supabase cli'
+          bounded 60 tar -xzf "$RUNNER_TEMP/supabase.tar.gz" -C "$BIN" supabase || die 'unpack supabase cli'
+          cli_version=$(bounded 30 "$BIN/supabase" --version)
+          [ "$cli_version" = "$SUPABASE_CLI_VERSION" ] || die "supabase cli $cli_version, expected $SUPABASE_CLI_VERSION"
+          hold_args=''
+          for m in $FIX_MIGRATIONS; do hold_args="$hold_args --hold $m"; done
+          ports_line=$(bounded 30 python -IB tools/storage-deletion/stack_config.py supabase "$STACK" $hold_args)
+          ports=${ports_line#ports }
+          [ "$ports_line" != "$ports" ] && [ -n "$ports" ] || die 'isolated config'
+          record "supabase cli $cli_version (sha256 verified); isolated project $PROJECT written, $FIX_MIGRATIONS held back"
+
+          objects=$(project_objects) || die 'docker listing failed before the start'
+          [ "$objects" -eq 0 ] || die "a container, volume or network of $PROJECT already exists"
+          before_listeners=$(listeners) || die 'ss failed before the start'
+          taken=''
+          for port in $ports; do echo "$before_listeners" | grep -q ":$port\$" && taken="$taken $port"; done
+          [ -z "$taken" ] || die "ports already taken before the start:$taken"
+          record "fresh: no container, volume or network of $PROJECT; ports $ports free"
+          network_created=yes
+          bounded 60 docker network create --driver bridge \
+            -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 "$NETWORK" > /dev/null || die 'loopback network create'
+          binding=$(timeout 30 docker network inspect -f '{{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$NETWORK") || die 'loopback network inspect'
+          [ "$binding" = 127.0.0.1 ] || die 'the network does not bind published ports to 127.0.0.1'
+          record "network $NETWORK: published ports default to 127.0.0.1"
+
+          stack_started=yes
+          # The CLI's output can include the local keys; only the exit status is reported.
+          bounded 900 "$BIN/supabase" start --workdir "$STACK" --network-id "$NETWORK" > "$RUNNER_TEMP/supabase-start.log" 2>&1 || die 'supabase start'
+          bounded 60 "$BIN/supabase" status -o env --workdir "$STACK" > "$RUNNER_TEMP/status.env" 2>/dev/null || die 'supabase status'
+          value() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" "$RUNNER_TEMP/status.env" | head -1; }
+          [ "$(value API_URL)" = 'http://127.0.0.1:54321' ] || die 'supabase status: the API is not at http://127.0.0.1:54321'
+          SEC01_PUBLISHABLE_KEY=$(value PUBLISHABLE_KEY); [ -n "$SEC01_PUBLISHABLE_KEY" ] || SEC01_PUBLISHABLE_KEY=$(value ANON_KEY)
+          SEC01_SECRET_KEY=$(value SECRET_KEY); [ -n "$SEC01_SECRET_KEY" ] || SEC01_SECRET_KEY=$(value SERVICE_ROLE_KEY)
+          [ -n "$SEC01_PUBLISHABLE_KEY" ] && [ -n "$SEC01_SECRET_KEY" ] || die 'supabase status: no local keys'
+          rm -f "$RUNNER_TEMP/status.env"
+          echo "::add-mask::$SEC01_PUBLISHABLE_KEY"
+          echo "::add-mask::$SEC01_SECRET_KEY"
+          export SEC01_PUBLISHABLE_KEY SEC01_SECRET_KEY
+
+          # The actual binds, then Docker's own mappings and network membership.
+          after_listeners=$(listeners) || die 'ss failed after the start'
+          bound=$(for port in $ports; do echo "$after_listeners" | grep ":$port\$"; done | sort -u)
+          echo "$bound" | section 'Listening addresses on the project ports'
+          echo "$bound" | grep -q ':54321$' || die 'nothing listens on the API port 54321'
+          wide=$(echo "$bound" | awk 'NF && $0 !~ /^(127\.0\.0\.1|\[::1\]):/' | wc -l)
+          [ "$wide" -eq 0 ] || die "$wide listening address(es) on project ports are not loopback"
+          record "binds: all $(echo "$bound" | awk 'NF' | wc -l) listening address(es) on project ports are loopback"
+          ids=$(timeout 30 docker ps -aq --filter "name=_$PROJECT") || die 'docker ps failed before the inspect'
+          [ -n "$ids" ] || die "no container of $PROJECT to inspect"
+          timeout 30 docker inspect --format '{"name":{{json .Name}},"ports":{{json .NetworkSettings.Ports}},"networks":{{json .NetworkSettings.Networks}},"mode":{{json .HostConfig.NetworkMode}}}' $ids > "$RUNNER_TEMP/binds.jsonl" 2> /dev/null || die 'docker inspect of the project containers failed'
+          timeout 30 docker network inspect --format '{{json .Containers}}' "$NETWORK" > "$RUNNER_TEMP/members.json" 2> /dev/null || die "docker network inspect $NETWORK failed"
+          timeout 30 python -IB tools/storage-deletion/check_binds.py --project "$PROJECT" --network "$NETWORK" --ports "$ports" \
+            --api-container "supabase_kong_$PROJECT" --api-port 54321 "$RUNNER_TEMP/binds.jsonl" "$RUNNER_TEMP/members.json" > "$RUNNER_TEMP/binds.log" 2>&1
+          binds_status=$?
+          grep -E '^(binds|network|api): [A-Za-z0-9_.,; :-]+$|^binds check failed: [A-Za-z0-9_./, :-]+$' "$RUNNER_TEMP/binds.log" | section 'Published mappings and network membership (docker inspect)'
+          [ "$binds_status" -eq 0 ] || die 'docker inspect: a published mapping, the network membership or the API publisher is not as required'
+          record "docker inspect: all published mappings loopback on configured ports; all on $NETWORK only; API published by supabase_kong_$PROJECT only"
+          timeout 30 docker images --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}}' | grep -E '^[a-z0-9./-]+/(postgres|storage-api|gotrue|postgrest|kong):' | sort | section 'Stack images (digests recorded, not pinned)'
+          record "local stack running: $(timeout 30 docker ps -q --filter "name=_$PROJECT" | wc -l) containers of $PROJECT"
+          gate 2000 6144 'stage 1'
+
+          # ---- Stage 2: the tooling's own tests ----
+          bounded 120 python -IB -m unittest discover -s tools/storage-deletion -p 'test_*.py' > "$RUNNER_TEMP/tooling.log" 2>&1
+          tooling_status=$?
+          grep -E '^Ran [0-9]+ tests? in [0-9.]+s$|^OK( \(skipped=[0-9]+\))?$|^FAILED \((failures|errors|skipped)=[0-9]+(, (failures|errors|skipped)=[0-9]+)*\)$' "$RUNNER_TEMP/tooling.log" | section 'Tooling tests (whitelisted lines only)'
+          [ "$tooling_status" -eq 0 ] || die "tooling tests (exit $tooling_status)"
+          grep -qE "^Ran $TOOLING_TESTS tests in [0-9.]+s\$" "$RUNNER_TEMP/tooling.log" && grep -qx 'OK' "$RUNNER_TEMP/tooling.log" \
+            || die "tooling tests: not exactly $TOOLING_TESTS run, or some skipped"
+          [ -z "$(find tools/storage-deletion -name __pycache__ -print -quit)" ] || die "the tooling wrote bytecode into the checkout"
+          record "tooling tests: $TOOLING_TESTS OK, none skipped"
+
+          # ---- Stage 3: the finding, reproduced before the fix ----
+          bounded 300 python -IB tools/storage-deletion/api_races.py --project "$PROJECT" --network "$NETWORK" --phase before > "$RUNNER_TEMP/before.log" 2>&1
+          before_status=$?
+          checks "$RUNNER_TEMP/before.log" | section 'Before the fix: the finding through the real Storage API'
+          outcome "$RUNNER_TEMP/before.log" "$BEFORE_CHECKS" 'before the fix, the reproduction' "$before_status"
+
+          # ---- Stage 4: the fix's migrations ----
+          for m in $FIX_MIGRATIONS; do cp "$STACK/held/$m" "$STACK/supabase/migrations/" || die 'restore the held migrations'; done
+          bounded 180 "$BIN/supabase" migration up --local --workdir "$STACK" > "$RUNNER_TEMP/migration.log" 2>&1 || die 'supabase migration up'
+          grep -E '^Applying migration [0-9]{14}_[a-z0-9_]+\.sql\.\.\.$' "$RUNNER_TEMP/migration.log" | section 'Migrations applied'
+          for m in $FIX_MIGRATIONS; do
+            grep -qxF "Applying migration $m..." "$RUNNER_TEMP/migration.log" || die "the fix migration $m was not applied"
+          done
+          record "migrations: $FIX_MIGRATIONS applied on the running stack"
+
+          # ---- Stage 4b: the purge function, served with the stack's local key ----
+          # A per-run trigger secret; the key is the local stack's own secret key, read above
+          # and masked. The env file exists only until the function answers.
+          SEC01_PURGE_TRIGGER_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          echo "::add-mask::$SEC01_PURGE_TRIGGER_SECRET"
+          export SEC01_PURGE_TRIGGER_SECRET
+          printf 'PURGE_STORAGE_KEY=%s\nPURGE_TRIGGER_SECRET=%s\n' "$SEC01_SECRET_KEY" "$SEC01_PURGE_TRIGGER_SECRET" > "$RUNNER_TEMP/purge.env"
+          # Long-running: started with the run marker in its own process group, ended by cleanup.
+          SEC01_OWNER="$owner_token" setsid "$BIN/supabase" functions serve purge-storage --no-verify-jwt \
+            --env-file "$RUNNER_TEMP/purge.env" --workdir "$STACK" --network-id "$NETWORK" > "$RUNNER_TEMP/serve.log" 2>&1 < /dev/null &
+          echo "$!" >> "$pgids"
+          served=''
+          for _ in $(seq 1 60); do
+            code=$(timeout 10 curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-purge-trigger: wrong' http://127.0.0.1:54321/functions/v1/purge-storage)
+            [ "$code" = 401 ] && { served=yes; break; }
+            sleep 3
+          done
+          rm -f "$RUNNER_TEMP/purge.env"
+          [ -n "$served" ] || die 'the purge function did not answer 401 to a wrong trigger secret within 180 s'
+          edge_ports=$(timeout 30 docker inspect --format '{{json .NetworkSettings.Ports}}' "supabase_edge_runtime_$PROJECT") || die 'docker inspect of the edge runtime'
+          echo "$edge_ports" | grep -q '"HostPort"' && die 'the edge runtime publishes a host port'
+          edge_networks=$(timeout 30 docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "supabase_edge_runtime_$PROJECT") || die 'docker inspect of the edge runtime networks'
+          [ "$(echo $edge_networks)" = "$NETWORK" ] || die 'the edge runtime is not on the project network only'
+          record "purge-storage served through 127.0.0.1:54321 (a wrong trigger secret answers 401); the edge runtime publishes no host port and is on $NETWORK only"
+
+          # ---- Stage 4c: the function's own tests ----
+          node_version=$(node -v 2>/dev/null)
+          case "$node_version" in v2[2-9].*|v[3-9][0-9].*) ;; *) die "node $node_version: the function tests need 22.6 or later";; esac
+          bounded 120 node --experimental-strip-types --test --test-reporter=tap supabase/functions/purge-storage/purge.test.ts > "$RUNNER_TEMP/function.log" 2>&1
+          function_status=$?
+          grep -E '^# (tests|pass|fail|skipped|todo|cancelled) [0-9]+$' "$RUNNER_TEMP/function.log" | section 'purge-storage function tests (whitelisted lines only)'
+          if [ "$function_status" -eq 0 ] && grep -qx "# pass $FUNCTION_TESTS" "$RUNNER_TEMP/function.log" && grep -qx '# fail 0' "$RUNNER_TEMP/function.log" \
+            && grep -qx '# skipped 0' "$RUNNER_TEMP/function.log"; then
+            record "function tests: $FUNCTION_TESTS pass, none failed or skipped (node $node_version)"
+          else
+            fail "function tests: not exactly $FUNCTION_TESTS passed (exit $function_status)"
+          fi
+
+          # ---- Stage 5: the full pgTAP suite ----
+          bounded 600 "$BIN/supabase" test db --workdir "$STACK" --network-id "$NETWORK" > "$RUNNER_TEMP/pgtap.log" 2>&1
+          pgtap_status=$?
+          # A failure shows its number and description (fixed text of the test files), the names
+          # in a set difference and numeric have/want lines; never other diagnostics.
+          grep -E '^[./a-z0-9_]+\.test\.sql \.+ ?[ -~]{0,80}$|^#? *Failed tests?:? +[ -~]{0,120}$|^# +Failed test [0-9]+: "[ -~]{0,200}"$|^# +(Extra|Missing) [a-z ]{1,30}:$|^# {5,}[a-z_][a-z0-9_]{0,62}$|^# +(have|want): +[0-9]+$|^All tests successful\.$|^Files=[0-9]+, Tests=[0-9]+[ -~]{0,120}$|^Result: (PASS|FAIL)$' "$RUNNER_TEMP/pgtap.log" | section 'pgTAP, the full suite (whitelisted lines only)'
+          # A file that stops early prints no verdict line: its failing statement's line and SQLSTATE,
+          # planned/ran counts and failed test numbers, reduced to fixed text by a tested script.
+          python -IB tools/storage-deletion/pgtap_digest.py "$RUNNER_TEMP/pgtap.log" | section 'pgTAP failures (file, line, counts and SQLSTATE only)'
+          files_ok=$(grep -cE '^[./a-z0-9_]+\.test\.sql \.+ ok$' "$RUNNER_TEMP/pgtap.log")
+          if [ "$pgtap_status" -eq 0 ] && grep -qx 'Result: PASS' "$RUNNER_TEMP/pgtap.log" && [ "$files_ok" -eq "$PGTAP_FILES" ] \
+            && grep -qE "^Files=$PGTAP_FILES, Tests=$PGTAP_TESTS, " "$RUNNER_TEMP/pgtap.log"; then
+            record "pgTAP: the full suite passed, $PGTAP_FILES files, $PGTAP_TESTS tests"
+          else
+            fail "pgTAP: $files_ok of $PGTAP_FILES files ok, $PGTAP_TESTS tests expected (exit $pgtap_status)"
+          fi
+
+          # ---- Stage 6: the SQL races, two sessions each ----
+          bounded 240 python -IB tools/storage-deletion/concurrency_check.py --project "$PROJECT" --network "$NETWORK" > "$RUNNER_TEMP/sql-races.log" 2>&1
+          sql_status=$?
+          checks "$RUNNER_TEMP/sql-races.log" | section 'SQL races (two real sessions, lock waits seen in pg_locks)'
+          outcome "$RUNNER_TEMP/sql-races.log" "$SQL_CHECKS" 'SQL races' "$sql_status"
+
+          # ---- Stage 7: the real-API races ----
+          bounded 600 python -IB tools/storage-deletion/api_races.py --project "$PROJECT" --network "$NETWORK" --phase after > "$RUNNER_TEMP/api-races.log" 2>&1
+          api_status=$?
+          checks "$RUNNER_TEMP/api-races.log" | section 'Real Storage API and purge function, after the fix'
+          outcome "$RUNNER_TEMP/api-races.log" "$AFTER_CHECKS" 'API races' "$api_status"
+
+          [ -z "$failed" ] || exit 1
+          exit 0

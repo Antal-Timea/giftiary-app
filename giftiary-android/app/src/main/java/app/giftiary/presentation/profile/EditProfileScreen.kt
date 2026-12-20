@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -42,7 +43,11 @@ import app.giftiary.presentation.components.GiftiaryPrimaryButton
 import app.giftiary.presentation.components.GiftiarySecondaryButton
 import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTextField
+import app.giftiary.presentation.components.PhotoProgress
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoSources
@@ -62,6 +67,7 @@ fun EditProfileScreen(viewModel: EditProfileViewModel, onBack: () -> Unit) {
             onSave = viewModel::onSave,
             onRetry = viewModel::load,
             onMessageShown = viewModel::onMessageShown,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
         ),
         avatar = EditProfileAvatarActions(
             onPick = viewModel::onAvatarPicked,
@@ -83,6 +89,7 @@ class EditProfileActions(
     val onSave: () -> Unit,
     val onRetry: () -> Unit,
     val onMessageShown: () -> Unit,
+    val onFirstErrorRevealed: () -> Unit = {},
 )
 
 class EditProfileAvatarActions(
@@ -179,9 +186,7 @@ private fun AvatarField(state: EditProfileUiState, onChoose: () -> Unit, onRemov
                         Text(stringResource(R.string.person_photo_remove), style = GiftiaryType.actionSmall)
                     }
                 }
-                if (state.avatarBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.primaryAction, strokeWidth = 2.dp)
-                }
+                if (state.avatarBusy) PhotoProgress()
             }
         }
         Text(text = stringResource(R.string.profile_photo_private), style = GiftiaryType.metadata, color = colors.textSecondary)
@@ -214,7 +219,10 @@ private val AVATAR_SIZE = 88.dp
 private fun NameForm(state: EditProfileUiState, actions: EditProfileActions) {
     val colors = GiftiaryTheme.colors
     when (val profile = state.profile) {
-        ProfileContent.Loading -> CircularProgressIndicator(color = colors.primaryAction)
+        ProfileContent.Loading -> {
+            val label = stringResource(R.string.progress_loading)
+            CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = label }, color = colors.primaryAction)
+        }
         is ProfileContent.Failed -> {
             Text(
                 text = stringResource(
@@ -231,11 +239,13 @@ private fun NameForm(state: EditProfileUiState, actions: EditProfileActions) {
             GiftiarySecondaryButton(text = stringResource(R.string.sharing_retry), onClick = actions.onRetry)
         }
         is ProfileContent.Loaded -> {
+            val nameFocus = rememberErrorFocus()
+            RevealFirstError(state.revealFirstError, actions.onFirstErrorRevealed, state.inputInvalid to nameFocus)
             GiftiaryTextField(
                 value = state.nameInput,
                 onValueChange = actions.onNameChange,
                 label = stringResource(R.string.settings_display_name),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(nameFocus),
                 errorMessage = if (state.inputInvalid) stringResource(R.string.settings_display_name_invalid) else null,
                 enabled = !state.isSaving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),

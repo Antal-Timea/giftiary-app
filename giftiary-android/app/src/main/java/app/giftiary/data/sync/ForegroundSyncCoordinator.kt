@@ -13,8 +13,12 @@ import app.giftiary.di.ApplicationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -38,10 +42,13 @@ import javax.inject.Singleton
  * in the backend's row; it does not wake anything, so it is this drain's pull or a later one's.
  * Pushing first gives queued local changes their turn before the backend's data is read; the pull
  * leaves every entity with queued work alone, and queues nothing, so no push follows it. Nothing
- * asks for a drain from inside one, so drains never feed themselves.
+ * asks for a drain from inside one, so drains never feed themselves; the one exception wakes only
+ * once a refused session has become usable, which a drain cannot bring about.
  *
  * A drain belongs to the account active when it starts and ends if another becomes active; each
- * run and the pull use a token captured for that account just before them.
+ * run and the pull use a token captured for that account just before them. A drain that finds no
+ * token it can use for its account leaves one wait behind, which wakes the next drain once there is
+ * one, e.g. when the SDK restores the session on returning to the foreground.
  *
  * Background work syncs through the same drains: [syncAndAwait] asks for one and waits for its
  * [DrainOutcome]. A local change also asks [SyncScheduler] for a background catch-up, before the
@@ -69,6 +76,12 @@ class ForegroundSyncCoordinator @Inject constructor(
 
     // Waiting for the next drain to claim them; guarded by lock, like claiming them.
     private val waiters = mutableListOf<CompletableDeferred<DrainOutcome>>()
+
+    // At most one wait for a usable session, for one account; guarded by lock. The generation tells
+    // a wait whether it is still the registered one.
+    private var sessionWait: Job? = null
+    private var sessionWaitOwner: UUID? = null
+    private var sessionWaitGeneration = 0L
 
     /** Asked for by the repositories after every committed local change. */
     override fun requestSync() {
@@ -125,9 +138,9 @@ class ForegroundSyncCoordinator @Inject constructor(
                 requestFullSync()
             }
         }
-        // A new token mostly matters to work refused for the old one; it is no reason to pull, nor
+        // A usable session mostly matters to work refused without one; it is no reason to pull, nor
         // a local change to schedule background work for.
-        scope.launch { accounts.accessTokenChanges.collect { wake() } }
+        scope.launch { accounts.sessionUsable.collect { wake() } }
         scope.launch {
             for (request in requests) {
                 // Claimed before the drain reads anything, so it answers exactly these waiters.
@@ -151,6 +164,11 @@ class ForegroundSyncCoordinator @Inject constructor(
         // A drain is one account's: one run's result never decides a run for another. An account
         // opened meanwhile gets its own drain, from the request its opening made.
         val owner = activeOwner.ownerId.value ?: return DrainOutcome.NO_OWNER
+        // Stale references first, so the uploads they queue go in this drain's upload step.
+        if (photos.namesPhotos(owner)) {
+            val account = capture(owner) ?: return DrainOutcome.SESSION_UNUSABLE
+            if (photos.recoverMissing(account).sessionRefused) return DrainOutcome.SESSION_UNUSABLE
+        }
         // Photos before rows: the runner holds back a gift whose photo is not uploaded yet.
         val uploads = photoStep(owner, PhotoTransferKind.UPLOAD) { photos.upload(it) } ?: return DrainOutcome.SESSION_UNUSABLE
         val lastRun = when (val push = push(owner)) {
@@ -206,7 +224,7 @@ class ForegroundSyncCoordinator @Inject constructor(
 
     /**
      * Pulls once if a full sync was asked for. A full sync whose pull could not run for want of a
-     * usable session stays asked for: the next request, e.g. after a new token, pulls.
+     * usable session stays asked for: the next request, e.g. once the session is usable again, pulls.
      *
      * Returns what kept the pull from applying, or null if it applied or was not asked for.
      */
@@ -272,7 +290,58 @@ class ForegroundSyncCoordinator @Inject constructor(
         accounts.capture(owner)
     } catch (e: RemoteException) {
         Log.w(TAG, "No account to sync: ${e.failure}")
+        wakeWhenUsable(owner)
         null
+    }
+
+    /**
+     * Wakes the next drain once the session holds a token usable for [owner]. [RemoteAccounts.sessionUsable]
+     * alone can miss a restore of the same token: its collector may not run while the session is
+     * briefly gone. This wait starts from the session as it is after the refusal, so it cannot.
+     *
+     * One wait, for one account, wakes at most once. It is not a timed retry: it may stay pending
+     * until the session or the active account changes. Only a token this account's capture accepts
+     * ends it, so the same unreadable or other account's token never wakes anything, and a token
+     * the server refuses is not refused here, so it never starts one. It ends without waking once
+     * [owner] is no longer the active account.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun wakeWhenUsable(owner: UUID) {
+        synchronized(lock) {
+            if (sessionWait?.isActive == true && sessionWaitOwner == owner) return
+            sessionWait?.cancel()
+            val generation = ++sessionWaitGeneration
+            sessionWaitOwner = owner
+            sessionWait = scope.launch {
+                val usable = try {
+                    activeOwner.ownerId
+                        .transformLatest { current ->
+                            if (current == owner) {
+                                accounts.awaitUsable(owner)
+                                emit(true)
+                            } else {
+                                emit(false)
+                            }
+                        }
+                        .first()
+                } finally {
+                    // Retired before it wakes anything: a drain it wakes that is refused again
+                    // must be able to leave a new wait, even while this coroutine is finishing.
+                    retireSessionWait(generation)
+                }
+                // A wake only asks for a drain; the drain checks the account and captures its own
+                // token, so a wake that comes late can never act for a previous account.
+                if (usable && activeOwner.ownerId.value == owner) wake()
+            }
+        }
+    }
+
+    private fun retireSessionWait(generation: Long) = synchronized(lock) {
+        // A replaced wait must not clear the wait that replaced it.
+        if (sessionWaitGeneration == generation) {
+            sessionWait = null
+            sessionWaitOwner = null
+        }
     }
 
     private companion object {

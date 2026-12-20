@@ -10,6 +10,7 @@ import app.giftiary.data.sync.SyncRunner
 import app.giftiary.data.user.DeletedAccountCheckRequester
 import app.giftiary.domain.model.InviteToken
 import app.giftiary.presentation.sharing.PendingJoin
+import app.giftiary.testing.FakeAccountDeletion
 import app.giftiary.presentation.sharing.PendingWishlistJoin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,21 +24,25 @@ import org.robolectric.RobolectricTestRunner
 class MainActivityTest {
 
     @Test
-    fun `every start of the activity asks once for a full sync and for the deleted-account check`() {
+    fun `every start of the activity asks once for a full sync, the deleted-account check and an unsettled deletion`() {
         var requests = 0
         var checks = 0
         // Never created: Hilt injects on create, and the only dependencies onStart uses are set here.
         val activity = Robolectric.buildActivity(MainActivity::class.java)
         activity.get().fullSyncRequester = FullSyncRequester { requests++ }
         activity.get().deletedAccountCheck = DeletedAccountCheckRequester { checks++ }
+        val deletion = FakeAccountDeletion()
+        activity.get().accountDeletion = deletion
 
         activity.start()
         assertEquals(1, requests)
         assertEquals(1, checks)
+        assertEquals(1, deletion.retryCalls)
 
         activity.stop().start()
         assertEquals(2, requests)
         assertEquals(2, checks)
+        assertEquals(2, deletion.retryCalls)
     }
 
     @Test

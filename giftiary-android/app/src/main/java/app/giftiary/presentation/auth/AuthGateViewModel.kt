@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.giftiary.data.auth.PasswordRecovery
 import app.giftiary.data.auth.RecoveryState
 import app.giftiary.data.onboarding.OnboardingPreferences
+import app.giftiary.data.terms.TermsAcceptance
 import app.giftiary.domain.repository.AccountDeletion
 import app.giftiary.domain.repository.AccountDeletionState
 import app.giftiary.domain.repository.AccountSession
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 
 /** Decides between the auth flow and the app, which opens only for [OwnerSessionState.Ready]. */
@@ -26,6 +28,7 @@ class AuthGateViewModel @Inject constructor(
     private val deletion: AccountDeletion,
     pendingJoin: PendingWishlistJoin,
     private val onboarding: OnboardingPreferences,
+    private val terms: TermsAcceptance,
 ) : ViewModel() {
 
     val state: StateFlow<OwnerSessionState> = session.state
@@ -40,6 +43,10 @@ class AuthGateViewModel @Inject constructor(
 
     fun onOnboardingDone() = onboarding.complete()
 
+    val termsAcceptedBy: StateFlow<Set<UUID>> = terms.acceptedBy
+
+    fun acceptTerms(userId: UUID) = terms.accept(userId)
+
     /** A password recovery under way covers everything else, the auth flow and the app alike. */
     val recoveryState: StateFlow<RecoveryState> = recovery.state
 
@@ -47,7 +54,7 @@ class AuthGateViewModel @Inject constructor(
 
     fun onPasswordChangedShown() = recovery.onPasswordChangedShown()
 
-    /** A deletion being finished, or just finished, covers everything but a password recovery. */
+    /** A deletion being settled, or its result, covers everything but a password recovery. */
     val deletionState: StateFlow<AccountDeletionState> = deletion.state
 
     fun signOut() = session.signOut()
@@ -66,5 +73,7 @@ class AuthGateViewModel @Inject constructor(
 
     fun retryDeletion() = deletion.retry()
 
-    fun onAccountDeletedShown() = deletion.onDeletedShown()
+    fun signInAgainForDeletion() = deletion.signInAgain()
+
+    fun onDeletionResultShown() = deletion.onResultShown()
 }

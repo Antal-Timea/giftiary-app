@@ -78,6 +78,12 @@ class EditProfileViewModelTest {
 
         assertTrue(viewModel.state.value.inputInvalid)
         assertTrue(profiles.saved.isEmpty())
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.state.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.state.value.revealFirstError)
+        viewModel.onSave()
+        assertTrue("a second refusal asks again", viewModel.state.value.revealFirstError)
         viewModel.onNameChange("Anna")
         assertFalse(viewModel.state.value.inputInvalid)
     }

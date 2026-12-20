@@ -2,12 +2,12 @@ package app.giftiary.data.auth
 
 import app.giftiary.domain.repository.AuthError
 import app.giftiary.domain.repository.AuthException
+import app.giftiary.testing.AwaitableCodeVerifierCache
 import app.giftiary.testing.FakeGoogleIdTokens
 import app.giftiary.testing.noProviderPages
 import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.FlowType
-import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionSource
@@ -51,11 +51,12 @@ class SupabaseAuthRecoveryTest {
         answer(request)
     }
 
+    private val verifiers = AwaitableCodeVerifierCache()
     private val auth: Auth = createSupabaseClient("https://example.supabase.co", "publishable-key") {
         httpEngine = engine
         install(Auth) {
             sessionManager = MemorySessionManager()
-            codeVerifierCache = MemoryCodeVerifierCache()
+            codeVerifierCache = verifiers
             autoLoadFromStorage = false
             autoSetupPlatform = false
             alwaysAutoRefresh = false
@@ -84,7 +85,7 @@ class SupabaseAuthRecoveryTest {
 
     @Test
     fun `a recovery code is exchanged for a saved session`() = runTest {
-        repository.requestPasswordReset("anna@example.com")
+        verifiers.savedBy { repository.requestPasswordReset("anna@example.com") }
         answer = { respondJson(sessionJson()) }
 
         repository.exchangeRecoveryCode("one-time-code")
@@ -100,7 +101,7 @@ class SupabaseAuthRecoveryTest {
     @Test
     fun `a used, expired or foreign recovery code is an invalid link`() = runTest {
         listOf("flow_state_not_found", "flow_state_expired", "bad_code_verifier", "otp_expired").forEach { code ->
-            repository.requestPasswordReset("anna@example.com")
+            verifiers.savedBy { repository.requestPasswordReset("anna@example.com") }
             answer = { respondError(code, HttpStatusCode.BadRequest) }
 
             assertError(AuthError.LINK_INVALID) { repository.exchangeRecoveryCode("one-time-code") }
@@ -110,7 +111,7 @@ class SupabaseAuthRecoveryTest {
 
     @Test
     fun `a recovery code that cannot be sent is a network failure`() = runTest {
-        repository.requestPasswordReset("anna@example.com")
+        verifiers.savedBy { repository.requestPasswordReset("anna@example.com") }
         answer = { throw IOException("offline") }
 
         assertError(AuthError.NETWORK_UNAVAILABLE) { repository.exchangeRecoveryCode("one-time-code") }
@@ -145,7 +146,7 @@ class SupabaseAuthRecoveryTest {
 
     @Test
     fun `a failure keeps the code and the password out of its message`() = runTest {
-        repository.requestPasswordReset("anna@example.com")
+        verifiers.savedBy { repository.requestPasswordReset("anna@example.com") }
         answer = { respondError("flow_state_not_found", HttpStatusCode.BadRequest) }
 
         val failure = runCatching { repository.exchangeRecoveryCode("secret-code") }.exceptionOrNull() as AuthException

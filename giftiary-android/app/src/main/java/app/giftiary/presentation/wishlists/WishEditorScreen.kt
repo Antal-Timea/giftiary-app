@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.giftiary.R
 import app.giftiary.presentation.components.DecoratedPage
+import app.giftiary.presentation.components.ErrorFocus
 import app.giftiary.presentation.components.GiftCutout
 import app.giftiary.presentation.components.GiftiaryAvatar
 import app.giftiary.presentation.components.GiftiaryConfirmDialog
@@ -45,7 +46,10 @@ import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.GiftPhotoCamera
 import app.giftiary.presentation.gifts.GiftPhotoError
@@ -81,6 +85,7 @@ fun WishEditorScreen(
             onNoteChange = viewModel::onNoteChange,
             onSave = viewModel::save,
             onSaveErrorShown = viewModel::onSaveErrorShown,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
             onDeleteRequested = viewModel::onDeleteRequested,
             onDeleteDismissed = viewModel::onDeleteDismissed,
             onDeleteConfirmed = viewModel::onDeleteConfirmed,
@@ -117,6 +122,7 @@ class WishEditorActions(
     val onCameraUnavailable: (String) -> Unit = {},
     val onPhotoRemoved: () -> Unit = {},
     val onPhotoErrorShown: () -> Unit = {},
+    val onFirstErrorRevealed: () -> Unit = {},
 )
 
 @Composable
@@ -219,6 +225,16 @@ private fun WishFormContent(
     onChoosePhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val nameFocus = rememberErrorFocus()
+    val priceFocus = rememberErrorFocus()
+    val urlFocus = rememberErrorFocus()
+    RevealFirstError(
+        state.revealFirstError,
+        actions.onFirstErrorRevealed,
+        state.showNameRequired to nameFocus,
+        (state.priceError != null) to priceFocus,
+        state.showInvalidProductUrl to urlFocus,
+    )
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -269,6 +285,7 @@ private fun WishFormContent(
             modifier = Modifier
                 .padding(top = GiftiarySpacing.m)
                 .fillMaxWidth()
+                .errorFocus(nameFocus)
                 .semantics { contentDescription = nameStep },
             placeholder = stringResource(R.string.wish_editor_name_hint),
             errorMessage = if (state.showNameRequired) stringResource(R.string.wish_editor_name_required) else null,
@@ -296,6 +313,8 @@ private fun WishFormContent(
                 actions = actions,
                 onChoosePhoto = onChoosePhoto,
                 enabled = canEdit,
+                priceFocus = priceFocus,
+                urlFocus = urlFocus,
                 modifier = Modifier.padding(top = GiftiarySpacing.browseGutter),
             )
         }
@@ -320,6 +339,8 @@ private fun WishDetails(
     actions: WishEditorActions,
     onChoosePhoto: () -> Unit,
     enabled: Boolean,
+    priceFocus: ErrorFocus,
+    urlFocus: ErrorFocus,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(GiftiarySpacing.fieldGroup)) {
@@ -349,7 +370,7 @@ private fun WishDetails(
                 value = state.price,
                 onValueChange = actions.onPriceChange,
                 label = stringResource(R.string.wish_editor_approx_price),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(priceFocus),
                 placeholder = stringResource(R.string.wish_editor_price_placeholder),
                 errorMessage = state.priceError?.let { priceErrorText(it, state.currencyCode) },
                 enabled = enabled,
@@ -368,7 +389,7 @@ private fun WishDetails(
             value = state.productUrl,
             onValueChange = actions.onProductUrlChange,
             label = stringResource(R.string.gift_product_url),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(urlFocus),
             placeholder = stringResource(R.string.gift_product_url_placeholder),
             errorMessage = if (state.showInvalidProductUrl) stringResource(R.string.product_url_invalid) else null,
             enabled = enabled,

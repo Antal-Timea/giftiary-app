@@ -149,6 +149,10 @@ class PersonEditorViewModel @AssistedInject constructor(
         }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
     fun save() {
         val state = _uiState.value
         // A photo still being prepared would otherwise be left out of the save without a word.
@@ -172,7 +176,7 @@ class PersonEditorViewModel @AssistedInject constructor(
                 _uiState.update {
                     when (result) {
                         is SavePersonResult.Saved -> it.copy(status = EditorStatus.SAVED, savedPersonId = result.personId)
-                        SavePersonResult.BlankName -> it.copy(isSaving = false, showNameRequired = true)
+                        SavePersonResult.BlankName -> it.copy(isSaving = false, showNameRequired = true, revealFirstError = true)
                     }
                 }
             } catch (e: CancellationException) {
@@ -244,6 +248,8 @@ data class PersonEditorUiState(
     val photoBusy: Boolean = false,
     val photoError: PersonPhotoError? = null,
     val showNameRequired: Boolean = false,
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
     /** The name as stored, which the delete confirmation names even while [name] is being edited. */

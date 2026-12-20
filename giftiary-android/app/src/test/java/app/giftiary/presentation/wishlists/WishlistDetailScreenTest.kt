@@ -37,6 +37,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import app.giftiary.testing.textColor
+import app.giftiary.presentation.theme.GiftiaryColors
+import app.giftiary.presentation.theme.LightGiftiaryColors
+import app.giftiary.presentation.theme.DarkGiftiaryColors
 
 /** The owner's wishlist: identity, sharing, the wishes, and where every owner action went. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
@@ -289,4 +293,16 @@ class WishlistDetailScreenTest {
         return LoadedPhoto(ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray())
     }
 
+    @Test
+    fun `adding a wish is in the coral for text, light`() = assertAddWishColour(LightGiftiaryColors)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `adding a wish is in the coral for text, dark`() = assertAddWishColour(DarkGiftiaryColors)
+
+    private fun assertAddWishColour(colors: GiftiaryColors) {
+        show(own(headphones))
+
+        assertEquals(colors.primaryActionText, compose.onNodeWithText("Add wish", useUnmergedTree = true).textColor())
+    }
 }

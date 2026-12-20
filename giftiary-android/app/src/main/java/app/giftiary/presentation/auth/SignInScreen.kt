@@ -50,6 +50,7 @@ fun SignInScreen(
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::submit,
+        onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
         onCreateAccount = onCreateAccount,
         onForgotPassword = { onForgotPassword(state.email) },
         providers = providers,
@@ -77,6 +78,7 @@ internal fun SignInContent(
     onProvider: (AuthProvider) -> Unit,
     modifier: Modifier = Modifier,
     joinPending: Boolean = false,
+    onFirstErrorRevealed: () -> Unit = {},
 ) {
     val colors = GiftiaryTheme.colors
     // One sign-in at a time: email and provider buttons wait for each other.
@@ -111,6 +113,7 @@ internal fun SignInContent(
                 onSubmit = onSubmit,
                 showPasswordHint = false,
                 modifier = Modifier.fillMaxWidth(),
+                onFirstErrorRevealed = onFirstErrorRevealed,
             )
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 GiftiaryTextAction(

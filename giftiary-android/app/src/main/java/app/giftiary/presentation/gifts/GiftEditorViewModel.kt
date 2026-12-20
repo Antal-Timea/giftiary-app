@@ -211,6 +211,10 @@ class GiftEditorViewModel @AssistedInject constructor(
         _uiState.update { it.copy(photoError = null) }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
     fun save() {
         val state = _uiState.value
         if (state.status != GiftEditorStatus.EDITING || state.isBusy) return
@@ -221,7 +225,7 @@ class GiftEditorViewModel @AssistedInject constructor(
         val errors = saveGift.validate(input)
         val priceError = priceResult.toError()
         if (errors.isNotEmpty() || priceError != null) {
-            _uiState.update { it.copy(errors = errors, priceError = priceError) }
+            _uiState.update { it.copy(errors = errors, priceError = priceError, revealFirstError = true) }
             return
         }
 
@@ -235,7 +239,7 @@ class GiftEditorViewModel @AssistedInject constructor(
                 _uiState.update {
                     when (result) {
                         SaveGiftResult.Saved -> it.copy(status = GiftEditorStatus.CLOSED)
-                        is SaveGiftResult.Invalid -> it.copy(isBusy = false, errors = result.errors)
+                        is SaveGiftResult.Invalid -> it.copy(isBusy = false, errors = result.errors, revealFirstError = true)
                     }
                 }
             } catch (e: CancellationException) {
@@ -400,6 +404,8 @@ data class GiftEditorUiState(
     val historicalOccasion: Occasion? = null,
     val errors: Set<GiftInputError> = emptySet(),
     val priceError: PriceError? = null,
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     /** A save or delete is in progress; further ones are ignored. */
     val isBusy: Boolean = false,
     /** The write in progress is a delete, not a save. */

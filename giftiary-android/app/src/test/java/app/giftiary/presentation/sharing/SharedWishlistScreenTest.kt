@@ -43,6 +43,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import app.giftiary.testing.textColor
+import app.giftiary.presentation.theme.GiftiaryColors
+import app.giftiary.presentation.theme.LightGiftiaryColors
+import app.giftiary.presentation.theme.DarkGiftiaryColors
 
 /** A list shared with the user: the owner's context, no owner controls, and the guest's reservations. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
@@ -306,4 +310,16 @@ class SharedWishlistScreenTest {
         return LoadedPhoto(ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray())
     }
 
+    @Test
+    fun `the get action is in the coral for text, light`() = assertGetColour(LightGiftiaryColors)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `the get action is in the coral for text, dark`() = assertGetColour(DarkGiftiaryColors)
+
+    private fun assertGetColour(colors: GiftiaryColors) {
+        show(loaded(headphones))
+
+        assertEquals(colors.primaryActionText, compose.onNodeWithText("I’ll get this", useUnmergedTree = true).textColor())
+    }
 }

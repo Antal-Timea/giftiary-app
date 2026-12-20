@@ -18,6 +18,9 @@ import app.giftiary.presentation.components.GiftiaryPrimaryButton
 import app.giftiary.presentation.components.GiftiarySecondaryButton
 import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTextField
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.presentation.theme.GiftiaryType
@@ -25,7 +28,7 @@ import app.giftiary.presentation.theme.GiftiaryType
 @Composable
 fun ForgotPasswordScreen(viewModel: ForgotPasswordViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    ForgotPasswordContent(state, viewModel::onEmailChange, viewModel::onSubmit, onBack)
+    ForgotPasswordContent(state, viewModel::onEmailChange, viewModel::onSubmit, onBack, onFirstErrorRevealed = viewModel::onFirstErrorRevealed)
 }
 
 /** Asking for a reset link, then saying where it went; set like the approved Sign in board. */
@@ -36,7 +39,10 @@ internal fun ForgotPasswordContent(
     onSubmit: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onFirstErrorRevealed: () -> Unit = {},
 ) {
+    val emailFocus = rememberErrorFocus()
+    RevealFirstError(state.revealFirstError, onFirstErrorRevealed, (state.emailError != null) to emailFocus)
     AuthPage(modifier) {
         if (state.sent) {
             GiftiaryTaskHeader(
@@ -68,7 +74,7 @@ internal fun ForgotPasswordContent(
                 value = state.email,
                 onValueChange = onEmailChange,
                 label = stringResource(R.string.auth_email),
-                modifier = Modifier.fillMaxWidth().padding(top = GiftiarySpacing.s),
+                modifier = Modifier.fillMaxWidth().padding(top = GiftiarySpacing.s).errorFocus(emailFocus),
                 errorMessage = state.emailError?.let { inputErrorMessage(it) },
                 enabled = !state.isSubmitting,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),

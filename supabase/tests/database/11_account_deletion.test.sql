@@ -30,8 +30,9 @@ select ok(not has_function_privilege('authenticated', 'private.delete_account(uu
 select ok(not has_function_privilege('anon', 'private.delete_account(uuid)', 'execute'), 'nor can anon');
 select is(
     (select count(*)::int from pg_proc
-     where pronamespace = 'public'::regnamespace and proname = 'delete_my_account' and pronargs > 0),
-    0, 'no public variant takes a target account');
+     where pronamespace = 'public'::regnamespace and proname = 'delete_my_account'
+       and (pronargs > 1 or (pronargs = 1 and proargtypes[0] <> 'text'::regtype))),
+    0, 'no public variant takes a target account (the one argument there is is a deletion request secret)');
 
 -- ---- three accounts: Alice is deleted, Bob and Carol stay ----
 
@@ -182,7 +183,7 @@ set local role authenticated;
 select throws_ok($$select private.delete_account('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
     '42501', null, 'Bob cannot call the private deletion for Alice');
 select throws_ok($$select public.delete_my_account('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
-    '42883', null, 'nor pass Alice''s id to the public one');
+    '22023', null, 'nor pass Alice''s id to the public one: it is no deletion request');
 reset role;
 select is(pg_temp.alices_rows(), 20, 'after every attempt Alice still has all her rows');
 
