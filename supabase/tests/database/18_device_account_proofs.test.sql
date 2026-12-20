@@ -91,8 +91,8 @@ select is(pg_temp.proofs_of('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 2, 'Alice''
 set local role anon;
 select is(public.device_proof_is_live(current_setting('test.alice_phone')), true, 'Alice''s phone learns her account exists');
 select is(public.device_proof_is_live(current_setting('test.bob_phone')), true, 'and Bob''s phone that his does');
-select is(public.device_proof_is_live(repeat('c3', 32)), false, 'a secret nobody registered says nothing about any account');
-select is(public.device_proof_is_live(pg_temp.hash_of(current_setting('test.alice_phone'))), false,
+select is(public.device_proof_is_live(repeat('c3', 32)), null::boolean, 'a secret nobody registered says nothing about any account (no answer, never false)');
+select is(public.device_proof_is_live(pg_temp.hash_of(current_setting('test.alice_phone'))), null::boolean,
     'the stored hash is not the secret, so a leaked hash proves nothing');
 select throws_ok($$select public.device_proof_is_live('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$, '22023', null,
     'an account id is not a question it answers');

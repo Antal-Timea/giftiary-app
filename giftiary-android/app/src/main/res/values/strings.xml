@@ -570,11 +570,26 @@ big stories</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
     <!-- The published policy; the page holds both languages, the anchor picks this one. -->
     <string name="settings_privacy_policy_url">https://giftiary.app/privacy/#en</string>
+    <string name="settings_terms">Terms of Service</string>
+    <!-- The published Terms; the page holds both languages, the anchor picks this one. -->
+    <string name="settings_terms_url">https://giftiary.app/terms/#en</string>
+    <string name="terms_accept_title">Terms of Service</string>
+    <string name="terms_accept_message">To use Giftiary, please read and accept our Terms of Service.</string>
+    <string name="terms_read">Read the Terms of Service</string>
+    <string name="terms_accept_note">You can sign out or delete your account in settings without accepting.</string>
+    <string name="terms_accept">Accept and continue</string>
+    <string name="terms_account_settings">Account settings</string>
     <string name="settings_delete_account">Delete account</string>
     <string name="settings_delete_account_title">Delete your account?</string>
     <string name="settings_delete_account_message">Your Giftiary account and everything in it are deleted for good: people, occasions, gift ideas, gifts and wishlists. People you shared a wishlist with lose access to it, and your reservations on other lists are released. This can’t be undone.</string>
     <string name="account_deletion_finishing">Deleting your account…</string>
     <string name="account_deletion_not_finished">Your account couldn’t be removed from this device yet.</string>
+    <string name="account_deletion_unconfirmed_title">We couldn’t confirm the deletion of your account yet.</string>
+    <string name="account_deletion_unconfirmed_message">Your account stays closed on this device until we can. We’ll keep checking; you can also check your connection and try again.</string>
+    <string name="account_deletion_unverifiable_message">We can no longer check whether it was deleted. If your account still exists, sign in to it again and it opens with its data. Until then it stays closed on this device, and nothing is deleted.</string>
+    <string name="account_deletion_sign_in_again">Sign in again</string>
+    <string name="account_not_deleted_title">Your account wasn’t deleted</string>
+    <string name="account_not_deleted_message">Your account and its data are still there. To delete it, sign in if you need to and try again in Settings.</string>
     <string name="account_deleted_title">Account deleted</string>
     <string name="account_deleted_message">Your Giftiary account has been deleted. Its data has been removed from Giftiary, and the local data for this account has been cleared from this device.</string>
     <string name="wishlist_access_name_prompt">Add your name so the people you invite know whose list this is.</string>
@@ -590,6 +605,11 @@ big stories</string>
     <string name="status_waiting_to_sync">Waiting to sync</string>
     <string name="status_saved_on_device">Saved on this device</string>
     <string name="status_refresh_failed">Couldn’t refresh</string>
+    <!-- Spoken names of progress indicators. -->
+    <string name="progress_loading">Loading</string>
+    <string name="progress_refreshing">Refreshing</string>
+    <string name="progress_photo">Working on the photo</string>
+    <string name="progress_reservation">Updating your reservation</string>
     <string name="status_showing_saved">Showing saved data</string>
     <string name="status_try_again">Try again</string>
     <string name="nav_lists">Lists</string>
@@ -685,5 +705,20 @@ big stories</string>
     <string name="settings_privacy_data">Privacy &amp; data</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
+    <string name="settings_share_app">Share Giftiary</string>
+    <string name="settings_share_app_detail">Tell a friend about the app</string>
+    <string name="share_app_text">I use Giftiary to remember, plan and share gifts. Have a look: %1$s</string>
+    <string name="share_app_no_app">No app on this device can share this.</string>
+    <!-- The website, not the Play listing: while testing is closed, the listing is not open to everyone. -->
+    <string name="share_app_url" translatable="false">https://giftiary.app/</string>
+    <string name="settings_feedback">Send feedback</string>
+    <string name="settings_feedback_detail">Write to us at %1$s</string>
+    <string name="feedback_subject">Giftiary feedback</string>
+    <string name="feedback_body">What would you like to tell us?\n\n</string>
+    <string name="feedback_no_app">No email app on this device. You can copy the address instead.</string>
+    <string name="feedback_copy_address">Copy address</string>
+    <string name="feedback_address_copied">Address copied</string>
+    <!-- The support address the privacy policy publishes (contact section). -->
+    <string name="feedback_address" translatable="false">support@giftiary.app</string>
     <string name="settings_delete_account_detail">Permanently removes your account and everything in it</string>
 </resources>

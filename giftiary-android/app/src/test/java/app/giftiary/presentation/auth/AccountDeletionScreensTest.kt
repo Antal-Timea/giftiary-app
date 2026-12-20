@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** What covers the app once the server deleted the account: finishing, not finished yet, deleted. */
+/** What covers the app while a deletion is settled: finishing, not finished or not confirmed yet, deleted, not deleted. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -52,7 +52,7 @@ class AccountDeletionScreensTest {
 
     @Test
     fun `while finishing it says so and offers nothing to press`() {
-        show { FinishingAccountDeletionScreen(failure = null, onRetry = { events += "retry" }) }
+        show { FinishingAccountDeletionScreen(failure = null, onRetry = { events += "retry" }, onSignInAgain = { events += "sign in" }) }
 
         heading("Deleting your account…").assertExists()
         compose.onAllNodes(hasClickAction()).assertCountEquals(0)
@@ -60,7 +60,7 @@ class AccountDeletionScreensTest {
 
     @Test
     fun `when finishing failed, Try again is the one action and asks once`() {
-        show { FinishingAccountDeletionScreen(failure = AccountDeletionFailure.NETWORK, onRetry = { events += "retry" }) }
+        show { FinishingAccountDeletionScreen(failure = AccountDeletionFailure.NETWORK, onRetry = { events += "retry" }, onSignInAgain = { events += "sign in" }) }
 
         heading("Your account couldn’t be removed from this device yet.").assertExists()
         compose.onNodeWithText("Couldn’t reach Giftiary. Check your connection and try again.").assertExists()
@@ -68,6 +68,49 @@ class AccountDeletionScreensTest {
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()
 
         assertEquals(listOf("retry"), events)
+    }
+
+    @Test
+    fun `an unconfirmed deletion never says it failed, and Try again is the one action`() {
+        show { FinishingAccountDeletionScreen(failure = AccountDeletionFailure.UNCONFIRMED, onRetry = { events += "retry" }, onSignInAgain = { events += "sign in" }) }
+
+        heading("We couldn’t confirm the deletion of your account yet.").assertExists()
+        compose.onNodeWithText("Your account stays closed on this device until we can.", substring = true).assertExists()
+        compose.onAllNodesWithText("couldn’t be removed", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("went wrong", substring = true).assertCountEquals(0)
+        compose.onNode(hasText("Try again") and hasClickAction()).performClick()
+
+        assertEquals(listOf("retry"), events)
+    }
+
+    @Test
+    fun `a deletion the server cannot tell about offers signing in again, and nothing else`() {
+        show {
+            FinishingAccountDeletionScreen(
+                failure = AccountDeletionFailure.UNVERIFIABLE,
+                onRetry = { events += "retry" },
+                onSignInAgain = { events += "sign in" },
+            )
+        }
+
+        heading("We couldn’t confirm the deletion of your account yet.").assertExists()
+        compose.onNodeWithText("sign in to it again and it opens with its data", substring = true).assertExists()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+        compose.onNode(hasText("Sign in again") and hasClickAction()).performClick()
+
+        assertEquals(listOf("sign in"), events)
+    }
+
+    @Test
+    fun `not deleted says the account is still there, and Continue is the one action`() {
+        show { AccountNotDeletedScreen(onContinue = { events += "continue" }) }
+
+        heading("Your account wasn’t deleted").assertExists()
+        compose.onNodeWithText("Your account and its data are still there.", substring = true).assertExists()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+        compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+
+        assertEquals(listOf("continue"), events)
     }
 
     @Test
@@ -91,7 +134,7 @@ class AccountDeletionScreensTest {
     @Test
     @Config(qualifiers = "hu-w390dp-h844dp")
     fun `in Hungarian at large text the failure stays inside the screen`() {
-        show(fontScale = 2f) { FinishingAccountDeletionScreen(failure = AccountDeletionFailure.SERVER, onRetry = {}) }
+        show(fontScale = 2f) { FinishingAccountDeletionScreen(failure = AccountDeletionFailure.SERVER, onRetry = {}, onSignInAgain = {}) }
 
         val width = compose.onRoot().getBoundsInRoot().right
         listOf(

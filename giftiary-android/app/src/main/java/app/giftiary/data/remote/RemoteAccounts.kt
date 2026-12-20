@@ -27,11 +27,6 @@ class RemoteAccounts @Inject constructor(
         RemoteAccount.capture(ownerUserId, auth.currentSessionOrNull()?.accessToken)
 
     /**
-     * Emits when the session gets an access token it did not have just before (including the
-     * current one on collection), e.g. after a refresh, so work refused for an expired token can be
-     * tried again. Losing the session emits nothing, and the token itself never leaves this class.
-     */
-    /**
      * Waits up to [timeout] for the session to hold an access token other than [replacing]'s, e.g.
      * once the SDK has refreshed a token that expired while the device was offline. Only waits:
      * the refresh stays the SDK's own. Whether the new token is the same account's is for
@@ -45,10 +40,40 @@ class RemoteAccounts @Inject constructor(
             }
         } != null
 
-    val accessTokenChanges: Flow<Unit>
+    /**
+     * Returns once [capture] would succeed for [ownerUserId], at once if it already would, checked
+     * again whenever the session changes. It starts from the session as it is when called, so,
+     * unlike [sessionUsable], it cannot miss a restore that happened just before. Only waits, with
+     * no time limit: it may never return if the session never becomes usable for the account.
+     */
+    suspend fun awaitUsable(ownerUserId: UUID) {
+        auth.sessionStatus.first { capturable(ownerUserId) }
+    }
+
+    // The very check capture makes, so a wait never ends where capture would still refuse. Only its
+    // refusal means "not yet"; anything else is a bug and is not hidden.
+    private fun capturable(ownerUserId: UUID): Boolean = try {
+        capture(ownerUserId)
+        true
+    } catch (e: RemoteException) {
+        false
+    }
+
+    /**
+     * Emits as the collector sees the session hold an access token after holding none, or a
+     * different one than just before (including the current one on collection): the moments work
+     * refused for want of a usable session may succeed, e.g. when the SDK restores the same token
+     * on returning to the foreground, or after a refresh. Losing the session emits nothing, and the
+     * token itself never leaves this class. Whose token it is, is for [capture] to check.
+     *
+     * The session is state, not events: a collector that is not scheduled while the session is
+     * briefly gone never sees it gone, so this may miss a restore of the same token.
+     */
+    val sessionUsable: Flow<Unit>
         get() = auth.sessionStatus
             .map { (it as? SessionStatus.Authenticated)?.session?.accessToken }
-            .filterNotNull()
+            // Before dropping the nulls, so the same token after none counts again.
             .distinctUntilChanged()
+            .filterNotNull()
             .map { }
 }

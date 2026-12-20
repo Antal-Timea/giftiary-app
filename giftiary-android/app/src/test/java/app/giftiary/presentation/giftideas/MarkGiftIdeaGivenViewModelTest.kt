@@ -117,6 +117,12 @@ class MarkGiftIdeaGivenViewModelTest {
 
         assertEquals(PriceError.TOO_PRECISE, viewModel.uiState.value.priceError)
         assertTrue(repository.conversions.isEmpty())
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.uiState.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.uiState.value.revealFirstError)
+        viewModel.confirm()
+        assertTrue("a second refusal asks again", viewModel.uiState.value.revealFirstError)
     }
 
     @Test

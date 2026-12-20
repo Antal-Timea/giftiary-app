@@ -15,9 +15,13 @@ class FakeGiftPhotoRemote : GiftPhotoRemote {
     /** Thrown as a [RemoteException] by every call while set. */
     var failure: RemoteFailure? = null
 
+    /** Runs while an upload is under way, before its object exists. */
+    var duringUpload: suspend (String) -> Unit = {}
+
     override suspend fun upload(account: RemoteAccount, path: String, bytes: ByteArray) {
         calls += "upload $path"
         failure?.let { throw RemoteException(it) }
+        duringUpload(path)
         objects[path] = bytes
     }
 

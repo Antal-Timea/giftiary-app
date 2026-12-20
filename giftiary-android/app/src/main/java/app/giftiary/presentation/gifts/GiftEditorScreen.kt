@@ -46,6 +46,7 @@ import app.giftiary.domain.model.Occasion
 import app.giftiary.domain.model.Person
 import app.giftiary.domain.usecase.GiftInputError
 import app.giftiary.presentation.components.DecoratedPage
+import app.giftiary.presentation.components.ErrorFocus
 import app.giftiary.presentation.components.GiftCutout
 import app.giftiary.presentation.components.GiftiaryAdaptivePreviews
 import app.giftiary.presentation.components.GiftiaryChoicePill
@@ -60,8 +61,10 @@ import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.LocalWidthClass
 import app.giftiary.presentation.components.OptionsMenu
 import app.giftiary.presentation.components.ProvideWidthClass
+import app.giftiary.presentation.components.RevealFirstError
 import app.giftiary.presentation.components.WidthClass
 import app.giftiary.presentation.components.arrow
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
 import app.giftiary.presentation.components.giftiaryWideWidth
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
@@ -106,6 +109,7 @@ fun GiftEditorScreen(
             onNoteChange = viewModel::onNoteChange,
             onSave = viewModel::save,
             onWriteErrorShown = viewModel::onWriteErrorShown,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
             onPhotoPicked = viewModel::onPhotoPicked,
             onNewCaptureTarget = viewModel::newCaptureTarget,
             onPhotoCaptured = viewModel::onPhotoCaptured,
@@ -146,6 +150,7 @@ class GiftEditorActions(
     val onDeleteRequested: () -> Unit = {},
     val onDeleteDismissed: () -> Unit = {},
     val onDeleteConfirmed: () -> Unit = {},
+    val onFirstErrorRevealed: () -> Unit = {},
 )
 
 @Composable
@@ -241,6 +246,16 @@ private fun GiftForm(
     val twoColumns = widthClass == WidthClass.EXPANDED && !state.needsPerson
     // Price and link errors are in the details: they open so the error can be seen.
     val showDetails = twoColumns || detailsShown || state.priceError != null || GiftInputError.PRODUCT_URL_INVALID in state.errors
+    val focus = remember { GiftFocus() }
+    // The steps and details are one scrolling form, so the first error is reached by focus alone.
+    RevealFirstError(
+        state.revealFirstError,
+        actions.onFirstErrorRevealed,
+        (GiftInputError.RECIPIENT_REQUIRED in state.errors || GiftInputError.GIVER_REQUIRED in state.errors) to focus.person,
+        (GiftInputError.NAME_REQUIRED in state.errors) to focus.name,
+        (state.priceError != null) to focus.price,
+        (GiftInputError.PRODUCT_URL_INVALID in state.errors) to focus.productUrl,
+    )
 
     GiftPhotoSources(
         onPick = actions.onPhotoPicked,
@@ -258,10 +273,11 @@ private fun GiftForm(
                 personQuery = personQuery,
                 onPersonQueryChange = { personQuery = it },
                 enabled = canEdit,
+                focus = focus,
             )
         }
         val details: @Composable () -> Unit = {
-            GiftDetails(state = state, actions = actions, onChoosePhoto = choosePhoto, enabled = canEdit)
+            GiftDetails(state = state, actions = actions, onChoosePhoto = choosePhoto, enabled = canEdit, focus = focus)
         }
         Column(
             modifier = modifier
@@ -308,6 +324,14 @@ private fun GiftForm(
     }
 }
 
+/** The fields a failed save can send focus to. */
+private class GiftFocus {
+    val person = ErrorFocus()
+    val name = ErrorFocus()
+    val price = ErrorFocus()
+    val productUrl = ErrorFocus()
+}
+
 /** Given or received, who, and what: everything a gift needs. */
 @Composable
 private fun GiftSteps(
@@ -316,6 +340,7 @@ private fun GiftSteps(
     personQuery: String,
     onPersonQueryChange: (String) -> Unit,
     enabled: Boolean,
+    focus: GiftFocus,
 ) {
     StepHeading(number = 1, title = stringResource(R.string.gift_editor_step_direction), modifier = Modifier.padding(top = GiftiarySpacing.section))
     Row(
@@ -358,6 +383,7 @@ private fun GiftSteps(
             else -> null
         },
         modifier = Modifier.padding(top = GiftiarySpacing.m),
+        errorFocus = focus.person,
     )
 
     val nameStep = stringResource(R.string.gift_editor_step_name)
@@ -370,6 +396,7 @@ private fun GiftSteps(
         modifier = Modifier
             .padding(top = GiftiarySpacing.m)
             .fillMaxWidth()
+            .errorFocus(focus.name)
             .semantics { contentDescription = nameStep },
         placeholder = stringResource(R.string.gift_editor_name_placeholder),
         errorMessage = if (GiftInputError.NAME_REQUIRED in state.errors) stringResource(R.string.gift_error_name_required) else null,
@@ -380,7 +407,7 @@ private fun GiftSteps(
         text = stringResource(R.string.gift_editor_name_examples),
         modifier = Modifier.padding(top = GiftiarySpacing.s),
         style = GiftiaryType.metadata.copy(fontSize = 11.5.sp),
-        color = GiftiaryTheme.colors.textTertiary,
+        color = GiftiaryTheme.colors.textMuted,
     )
 }
 
@@ -389,7 +416,7 @@ private fun GiftSteps(
  * part of a gift, so it follows the note as the last, quietest field.
  */
 @Composable
-private fun GiftDetails(state: GiftEditorUiState, actions: GiftEditorActions, onChoosePhoto: () -> Unit, enabled: Boolean) {
+private fun GiftDetails(state: GiftEditorUiState, actions: GiftEditorActions, onChoosePhoto: () -> Unit, enabled: Boolean, focus: GiftFocus) {
     Column(verticalArrangement = Arrangement.spacedBy(GiftiarySpacing.fieldGroup)) {
         GiftiaryDropdownField(
             label = stringResource(R.string.gift_occasion),
@@ -412,7 +439,7 @@ private fun GiftDetails(state: GiftEditorUiState, actions: GiftEditorActions, on
             value = state.price,
             onValueChange = actions.onPriceChange,
             label = stringResource(R.string.gift_price),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(focus.price),
             errorMessage = state.priceError?.let { priceErrorText(it, state.currencyCode) },
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -443,7 +470,7 @@ private fun GiftDetails(state: GiftEditorUiState, actions: GiftEditorActions, on
             value = state.productUrl,
             onValueChange = actions.onProductUrlChange,
             label = stringResource(R.string.gift_product_url),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(focus.productUrl),
             placeholder = stringResource(R.string.gift_product_url_placeholder),
             errorMessage = if (GiftInputError.PRODUCT_URL_INVALID in state.errors) stringResource(R.string.product_url_invalid) else null,
             enabled = enabled,

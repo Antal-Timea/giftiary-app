@@ -1,0 +1,2 @@
+# Python bytecode from running the tooling locally; the workflow runs it with -B.
+__pycache__/

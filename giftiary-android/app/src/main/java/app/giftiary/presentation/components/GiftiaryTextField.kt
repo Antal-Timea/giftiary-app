@@ -49,6 +49,8 @@ fun GiftiaryTextField(
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     errorMessage: String? = null,
+    // Guidance that stays below the field while typing and alongside an error, e.g. a rule.
+    supportingText: String? = null,
     enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -68,6 +70,7 @@ fun GiftiaryTextField(
         enabled = enabled,
         placeholder = placeholder,
         errorMessage = errorMessage,
+        supportingText = supportingText,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         singleLine = singleLine,
@@ -84,8 +87,9 @@ fun GiftiaryTextField(
  * focus and coral on error, at least 48dp tall. [strongBorder] deepens the resting border for a
  * value that can be cleared.
  *
- * The [label] above and the [errorMessage] below are drawn inside the text field's decoration, so
- * screen readers announce them with the field, as they do Material's floating label.
+ * The [label] above and the [supportingText] and [errorMessage] below are drawn inside the text
+ * field's decoration, so they belong to the field's semantics node, as Material's floating label
+ * does.
  */
 @Composable
 internal fun GiftiaryInput(
@@ -97,6 +101,7 @@ internal fun GiftiaryInput(
     readOnly: Boolean = false,
     placeholder: String? = null,
     errorMessage: String? = null,
+    supportingText: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = true,
@@ -158,6 +163,9 @@ internal fun GiftiaryInput(
                         )
                     },
                 )
+            }
+            if (supportingText != null) {
+                Text(text = supportingText, style = GiftiaryType.metadata, color = GiftiaryTheme.colors.textSecondary)
             }
             if (errorMessage != null) {
                 FieldError(errorMessage)

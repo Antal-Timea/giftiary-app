@@ -2,6 +2,7 @@ package app.giftiary.data.sync
 
 import app.giftiary.data.local.GiftiaryDatabase
 import app.giftiary.data.remote.Committed
+import app.giftiary.data.remote.MISSING_PHOTOS_PAGE
 import app.giftiary.data.remote.NoMatch
 import app.giftiary.data.remote.RemoteAccount
 import app.giftiary.data.remote.RemoteException
@@ -35,8 +36,11 @@ import java.util.UUID
  *
  * Each write follows the next scripted [Behavior], so tests can lose a request or a response,
  * commit late, refuse, or hold a request open.
+ *
+ * All state is the backend's own, so several devices of one account can share it: [databases] are
+ * only watched for requests made inside a Room transaction.
  */
-class FakeBackend(private val database: GiftiaryDatabase) : RemoteReader, RemoteWriter {
+class FakeBackend(private vararg val databases: GiftiaryDatabase) : RemoteReader, RemoteWriter {
 
     class Row(val owner: UUID, var version: Long, var lastMutationId: UUID?, var fields: Any)
 
@@ -106,6 +110,12 @@ class FakeBackend(private val database: GiftiaryDatabase) : RemoteReader, Remote
 
     /** Answers [findGiftBySourceIdea] instead of the rows, e.g. with a row no backend should return, or by failing. */
     var sourceLookup: (suspend (giftIdeaId: UUID) -> RemoteGift?)? = null
+
+    /** Photo reference lookups made through [findPhotoReferences], each with the paths it asked about. */
+    val photoLookups: MutableList<Set<String>> = Collections.synchronizedList(mutableListOf())
+
+    /** Runs as a photo reference lookup starts; it may throw, e.g. to fail it. */
+    var beforePhotoLookup: suspend () -> Unit = {}
 
     /** Tables read in full, in order, and the token each read carried. */
     val fetches: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -179,7 +189,7 @@ class FakeBackend(private val database: GiftiaryDatabase) : RemoteReader, Remote
     ) = write(account, id, expectedVersion, mutationId, fields)
 
     private suspend fun write(account: RemoteAccount, id: UUID, expected: Long?, mutationId: UUID, fields: Any): UpdateOutcome {
-        if (database.inTransaction()) requestInsideTransaction = true
+        if (databases.any { it.inTransaction() }) requestInsideTransaction = true
         synchronized(lateCommits) {
             lateCommits.forEach { it() }
             lateCommits.clear()
@@ -289,6 +299,51 @@ class FakeBackend(private val database: GiftiaryDatabase) : RemoteReader, Remote
 
     override suspend fun findWish(account: RemoteAccount, id: UUID): RemoteWish? = visible(account, id)?.let { wish(id, it) }
 
+    override suspend fun findPhotoReferences(account: RemoteAccount, paths: Collection<String>): Set<String> {
+        read()
+        photoLookups += paths.toSet()
+        beforePhotoLookup()
+        return synchronized(rows) {
+            rows.values.filter { it.owner == account.ownerUserId }.mapNotNull { row ->
+                when (val fields = row.fields) {
+                    is RemotePersonFields -> fields.photoPath
+                    is RemoteGiftIdeaFields -> fields.photoPath
+                    is RemoteGiftFields -> fields.photoPath
+                    is RemoteWishFields -> fields.photoPath
+                    else -> null
+                }
+            }.filter { it in paths }.toSet()
+        }
+    }
+
+    /** Whether Storage holds [path]: every photo by default, so only tests that remove one see it missing. */
+    var objectExists: (String) -> Boolean = { true }
+    val missingPhotoLookups = mutableListOf<String?>()
+
+    override suspend fun findMissingPhotos(account: RemoteAccount, after: String?): List<String>? {
+        missingPhotoLookups += after
+        missingPhotoFailure?.let { throw RemoteException(it) }
+        if (!missingPhotosSupported) return null
+        return synchronized(rows) {
+            rows.values.filter { it.owner == account.ownerUserId }.mapNotNull { row ->
+                when (val fields = row.fields) {
+                    is RemotePersonFields -> fields.photoPath.takeIf { fields.deletedAt == null }
+                    is RemoteGiftIdeaFields -> fields.photoPath.takeIf { fields.deletedAt == null }
+                    is RemoteGiftFields -> fields.photoPath.takeIf { fields.deletedAt == null }
+                    is RemoteWishFields -> fields.photoPath.takeIf { fields.deletedAt == null }
+                    else -> null
+                }
+            }.plus(extraMissingPhotos).filter { !objectExists(it) && (after == null || it > after) }.distinct().sorted().take(MISSING_PHOTOS_PAGE)
+        }
+    }
+
+    /** Thrown by [findMissingPhotos] while set. */
+    var missingPhotoFailure: RemoteFailure? = null
+    var missingPhotosSupported = true
+
+    /** Paths the backend's rows name beyond the devices' own, as rows only the backend knows. */
+    var extraMissingPhotos: List<String> = emptyList()
+
     override suspend fun findGiftBySourceIdea(account: RemoteAccount, giftIdeaId: UUID): RemoteGift? {
         read()
         sourceLookups++
@@ -351,7 +406,7 @@ class FakeBackend(private val database: GiftiaryDatabase) : RemoteReader, Remote
     }
 
     private fun read() {
-        if (database.inTransaction()) requestInsideTransaction = true
+        if (databases.any { it.inTransaction() }) requestInsideTransaction = true
         reads++
         readFailure?.let { throw RemoteException(it) }
     }

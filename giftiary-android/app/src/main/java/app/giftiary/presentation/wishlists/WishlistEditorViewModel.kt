@@ -107,6 +107,10 @@ class WishlistEditorViewModel @AssistedInject constructor(
         }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
     fun save() {
         val state = _uiState.value
         if (state.status != WishlistEditorStatus.EDITING || state.isBusy) return
@@ -124,7 +128,7 @@ class WishlistEditorViewModel @AssistedInject constructor(
                     when (result) {
                         is SaveWishlistResult.Saved ->
                             it.copy(status = WishlistEditorStatus.SAVED, savedWishlistId = result.wishlistId)
-                        SaveWishlistResult.BlankName -> it.copy(isSaving = false, showNameRequired = true)
+                        SaveWishlistResult.BlankName -> it.copy(isSaving = false, showNameRequired = true, revealFirstError = true)
                     }
                 }
             } catch (e: CancellationException) {
@@ -206,6 +210,8 @@ data class WishlistEditorUiState(
     /** While renaming: who the wishlist is for, which cannot change. */
     val owner: WishlistOwner? = null,
     val showNameRequired: Boolean = false,
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     val isSaving: Boolean = false,
     val writeError: WishlistWriteError? = null,
     /** Set once saved; a new wishlist opens next. */

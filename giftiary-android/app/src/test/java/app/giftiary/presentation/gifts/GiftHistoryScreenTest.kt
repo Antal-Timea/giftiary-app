@@ -33,6 +33,10 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import org.robolectric.annotation.GraphicsMode
+import app.giftiary.testing.textColor
+import app.giftiary.presentation.theme.GiftiaryColors
+import app.giftiary.presentation.theme.LightGiftiaryColors
+import app.giftiary.presentation.theme.DarkGiftiaryColors
 
 /** The phone Gift history: header, search, direction filters, the year and month groups, and its states. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
@@ -199,5 +203,18 @@ class GiftHistoryScreenTest {
 
         compose.onNodeWithText("Gifts could not be loaded.").assertExists()
         compose.onNodeWithText("Gift history").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a price is in the secondary text colour, light`() = assertPriceColour(LightGiftiaryColors)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `a price is in the secondary text colour, dark`() = assertPriceColour(DarkGiftiaryColors)
+
+    private fun assertPriceColour(colors: GiftiaryColors) {
+        show(loaded(watch, lego, cookbook))
+
+        assertEquals(colors.textSecondary, compose.onNodeWithText("24,990", substring = true, useUnmergedTree = true).textColor())
     }
 }

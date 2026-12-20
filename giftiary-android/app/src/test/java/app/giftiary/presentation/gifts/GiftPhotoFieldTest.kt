@@ -1,6 +1,7 @@
 package app.giftiary.presentation.gifts
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -12,18 +13,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.app.ActivityOptionsCompat
+import androidx.test.core.app.ApplicationProvider
+import app.giftiary.R
 import app.giftiary.presentation.theme.GiftiaryTheme
+import app.giftiary.testing.assertBreaksBetweenWords
 import app.giftiary.testing.assertNear
+import app.giftiary.testing.assertNoClippedText
 import app.giftiary.testing.awaitPhoto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
@@ -128,6 +140,101 @@ class GiftPhotoFieldTest {
 
         assertEquals(listOf("picked content://media/picker/1"), events)
         compose.onAllNodesWithText("Take photo").assertCountEquals(0)
+    }
+
+    // ---- touch targets ----
+
+    @Test
+    fun `each photo source is a full touch target of its own`() = assertPhotoSourceTargets()
+
+    @Test
+    fun `the photo sources stay full touch targets with large text`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertPhotoSourceTargets()
+    }
+
+    @Test
+    @Config(qualifiers = "hu")
+    fun `the Hungarian photo sources are full touch targets too`() = assertPhotoSourceTargets()
+
+    // At least 48 dp tall, side by side without overlapping; a touch just inside either edge of an
+    // option chooses that option and never its neighbour.
+    private fun assertPhotoSourceTargets() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val take = context.getString(R.string.gift_photo_take)
+        val choose = context.getString(R.string.gift_photo_choose)
+        showField()
+        val open = { compose.onNodeWithText(context.getString(R.string.gift_photo_add)).performClick() }
+
+        open()
+        val takeBounds = compose.onNodeWithText(take).assertHeightIsAtLeast(48.dp).getBoundsInRoot()
+        val chooseBounds = compose.onNodeWithText(choose).assertHeightIsAtLeast(48.dp).getBoundsInRoot()
+        assertTrue("the options do not overlap", takeBounds.bottom <= chooseBounds.top)
+
+        compose.onNodeWithText(take).performTouchInput { click(Offset(centerX, 1.dp.toPx())) }
+        open()
+        compose.onNodeWithText(take).performTouchInput { click(Offset(centerX, height - 1.dp.toPx())) }
+        open()
+        compose.onNodeWithText(choose).performTouchInput { click(Offset(centerX, 1.dp.toPx())) }
+        open()
+        compose.onNodeWithText(choose).performTouchInput { click(Offset(centerX, height - 1.dp.toPx())) }
+
+        assertEquals(
+            listOf(
+                "captured content://app.giftiary.photos/camera/1.jpg",
+                "captured content://app.giftiary.photos/camera/2.jpg",
+                "picked content://media/picker/1",
+                "picked content://media/picker/1",
+            ),
+            events,
+        )
+    }
+
+    // ---- the add tile at large text ----
+
+    @Test
+    fun `the add tile keeps the approved 84dp square at the default text size`() = assertAddTile(defaultSize = true)
+
+    @Test
+    @Config(qualifiers = "hu")
+    fun `the Hungarian add tile keeps the approved 84dp square at the default text size`() = assertAddTile(defaultSize = true)
+
+    @Test
+    fun `with large text the add tile grows with its label instead of cutting it off`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertAddTile(defaultSize = false)
+    }
+
+    @Test
+    @Config(qualifiers = "hu")
+    fun `with large text the Hungarian add tile grows with its label instead of cutting it off`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertAddTile(defaultSize = false)
+    }
+
+    // On Robolectric's 320 dp screen, the narrowest phone width: the label is laid out whole, inside
+    // the tile, between words, and the tile still offers the camera and the gallery.
+    private fun assertAddTile(defaultSize: Boolean) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val add = context.getString(R.string.gift_photo_add)
+        showField()
+
+        val tile = compose.onNodeWithText(add).getBoundsInRoot()
+        val label = compose.onNodeWithText(add, useUnmergedTree = true)
+        label.assertNoClippedText()
+        label.assertBreaksBetweenWords()
+        val text = label.getBoundsInRoot()
+        assertTrue("label $text inside the tile $tile", text.left >= tile.left && text.right <= tile.right && text.top >= tile.top && text.bottom <= tile.bottom)
+        if (defaultSize) {
+            assertNear(84.dp, tile.width, "tile width")
+            assertNear(84.dp, tile.height, "tile height")
+        } else {
+            assertTrue("tile at least 84dp: $tile", tile.width >= 84.dp && tile.height >= 84.dp)
+        }
+
+        compose.onNodeWithText(add).performClick()
+        compose.onNodeWithText(context.getString(R.string.gift_photo_take)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.gift_photo_choose)).assertExists()
     }
 
     // ---- camera ----

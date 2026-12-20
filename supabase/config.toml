@@ -387,6 +387,12 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# The Storage purge of deleted accounts. Called by pg_cron with no user JWT; the function checks
+# its own trigger secret before doing anything (supabase/functions/purge-storage/purge.ts).
+[functions.purge-storage]
+enabled = true
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

@@ -17,14 +17,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,7 +42,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -48,11 +53,13 @@ import androidx.compose.ui.unit.min
 import androidx.core.net.toUri
 import app.giftiary.R
 import app.giftiary.presentation.components.GiftiarySecondaryButton
+import app.giftiary.presentation.components.PhotoProgress
 import app.giftiary.presentation.components.giftiaryDashedOutline
 import app.giftiary.presentation.theme.GiftiaryShapes
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.presentation.theme.GiftiaryType
+import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -157,7 +164,7 @@ fun GiftPhotoTile(
             ) {
                 Text(stringResource(R.string.gift_photo_remove), style = GiftiaryType.actionSmall)
             }
-            if (busy) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.primaryAction, strokeWidth = 2.dp)
+            if (busy) PhotoProgress()
         }
     }
 }
@@ -166,9 +173,13 @@ fun GiftPhotoTile(
 private fun AddPhotoTile(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = GiftiaryTheme.colors
     val content = if (enabled || busy) colors.primaryActionText else colors.textMuted
+    // The approved 84dp square at the default text size; larger text widens it in step and lets
+    // the label take the lines it needs, rather than cutting it off.
+    val textScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(
         modifier = Modifier
-            .size(ADD_PHOTO_TILE)
+            .widthIn(min = ADD_PHOTO_TILE, max = ADD_PHOTO_TILE * textScale)
+            .heightIn(min = ADD_PHOTO_TILE)
             .clip(GiftiaryShapes.input)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .giftiaryDashedOutline(content, cornerRadius = 16.dp)
@@ -177,7 +188,7 @@ private fun AddPhotoTile(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.primaryAction, strokeWidth = 2.dp)
+            PhotoProgress()
         } else {
             Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
         }
@@ -221,8 +232,10 @@ private fun PhotoSource(label: String, onClick: () -> Unit) {
         style = GiftiaryType.body,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = GiftiarySpacing.m),
+            .padding(vertical = GiftiarySpacing.m)
+            .wrapContentHeight(),
     )
 }
 
@@ -232,12 +245,15 @@ private fun PhotoSource(label: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun PhotoOrPlaceholder(photo: LoadedPhoto?, description: String) {
-    val decoded = photo?.let { rememberDecoded(it) }
-    // A moment while it decodes: nothing yet, rather than "not available".
-    if (decoded == DecodedPhoto.Decoding) return
-    val image = (decoded as? DecodedPhoto.Ready)?.image
-    if (image != null) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Only as many pixels as the photo is shown with, fitted in the column's width and
+        // PHOTO_MAX_HEIGHT: a tall portrait shown 280dp high needs about half of each side.
+        val box = fitBox(constraints, with(LocalDensity.current) { PHOTO_MAX_HEIGHT.roundToPx() })
+        val decoded = photo?.let { rememberDecoded(it, box) }
+        // A moment while it decodes: nothing yet, rather than "not available".
+        if (decoded == DecodedPhoto.Decoding) return@BoxWithConstraints
+        val image = (decoded as? DecodedPhoto.Ready)?.image
+        if (image != null) {
             val ratio = image.width.toFloat() / image.height
             Image(
                 bitmap = image,
@@ -249,15 +265,29 @@ internal fun PhotoOrPlaceholder(photo: LoadedPhoto?, description: String) {
                     .clip(GiftiaryShapes.photoCard),
                 contentScale = ContentScale.Fit,
             )
+        } else {
+            Text(
+                text = stringResource(R.string.gift_photo_unavailable),
+                style = GiftiaryType.bodySmall,
+                color = GiftiaryTheme.colors.textSecondary,
+            )
         }
-    } else {
-        Text(
-            text = stringResource(R.string.gift_photo_unavailable),
-            style = GiftiaryType.bodySmall,
-            color = GiftiaryTheme.colors.textSecondary,
-        )
     }
 }
+
+/** The box [PhotoOrPlaceholder] fits a photo in: the width it is given, at most [maxHeightPx] high. */
+internal fun fitBox(constraints: Constraints, maxHeightPx: Int) = PhotoBox(
+    widthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE,
+    heightPx = maxHeightPx,
+    crop = false,
+)
+
+/**
+ * Where a photo is drawn, in pixels: [crop] fills the box and cuts off what overflows
+ * (`ContentScale.Crop`); otherwise the whole photo fits inside it (`ContentScale.Fit`). A side of
+ * [Int.MAX_VALUE] is unbounded.
+ */
+internal data class PhotoBox(val widthPx: Int, val heightPx: Int, val crop: Boolean)
 
 /** A photo on its way to the screen: [Decoding] until its pixels are ready, or [Unreadable]. */
 internal sealed interface DecodedPhoto {
@@ -267,42 +297,59 @@ internal sealed interface DecodedPhoto {
 }
 
 /**
- * The [photo]'s pixels, decoded on a background thread rather than while composing. With a
- * [target], only as many as a box of that size shows when cropped: a 56dp thumbnail of a 1600px
- * photo decodes a quarter of it per side instead of 7 MB of pixels. Without one, the whole photo,
- * for the pages that show it whole. Decoded once per photo and size; a row that leaves the
- * composition cancels its decode.
+ * The [photo]'s pixels, decoded on a background thread rather than while composing. With a [box],
+ * only as many as the photo is drawn with there: a 56dp thumbnail of a 1600px photo decodes a
+ * quarter of it per side instead of 7 MB of pixels. Without one, the whole photo, for the heroes,
+ * which show about all of it on a phone.
+ *
+ * Decoded once per photo and box. Another photo starts from [DecodedPhoto.Decoding]; the same photo
+ * in a new box keeps showing its own earlier pixels until decoded again. A decode no longer wanted,
+ * e.g. for a row that left the composition, still runs to its end, but its result is never shown.
  */
 @Composable
-internal fun rememberDecoded(photo: LoadedPhoto, target: Dp? = null): DecodedPhoto {
-    val targetPx = target?.let { with(LocalDensity.current) { it.roundToPx() } }
-    return produceState<DecodedPhoto>(DecodedPhoto.Decoding, photo, targetPx) {
-        value = withContext(Dispatchers.Default) { decodePhoto(photo.bytes, targetPx) }
-    }.value
-}
+internal fun rememberDecoded(photo: LoadedPhoto, box: PhotoBox?): DecodedPhoto =
+    // The state belongs to this photo: produceState's own keys restart its work, not its value.
+    key(photo) {
+        produceState<DecodedPhoto>(DecodedPhoto.Decoding, box) {
+            value = withContext(Dispatchers.Default) { decodePhoto(photo.bytes, box) }
+        }.value
+    }
 
 /** The image [rememberDecoded] would show, or null while decoding or if it cannot be read. */
 @Composable
-internal fun rememberDecodedImage(photo: LoadedPhoto?, target: Dp? = null): ImageBitmap? =
-    photo?.let { (rememberDecoded(it, target) as? DecodedPhoto.Ready)?.image }
+internal fun rememberDecodedImage(photo: LoadedPhoto?, box: PhotoBox?): ImageBitmap? =
+    photo?.let { (rememberDecoded(it, box) as? DecodedPhoto.Ready)?.image }
 
-internal fun decodePhoto(bytes: ByteArray, targetPx: Int?): DecodedPhoto {
+/** Like [rememberDecodedImage], for a photo cropped to a [square] of that size, or whole without one. */
+@Composable
+internal fun rememberDecodedImage(photo: LoadedPhoto?, square: Dp? = null): ImageBitmap? {
+    val side = square?.let { with(LocalDensity.current) { it.roundToPx() } }
+    return rememberDecodedImage(photo, side?.let { PhotoBox(it, it, crop = true) })
+}
+
+internal fun decodePhoto(bytes: ByteArray, box: PhotoBox?): DecodedPhoto {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return DecodedPhoto.Unreadable
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx) }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, box) }
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return DecodedPhoto.Unreadable
     return DecodedPhoto.Ready(bitmap.asImageBitmap())
 }
 
 /**
- * The largest power-of-two reduction that keeps the shorter side at least [targetPx], so a box
- * of that size, cropped, stays sharp; 1 without a target.
+ * The largest power-of-two reduction whose pixels still cover the photo as drawn in [box], so it
+ * stays sharp and is never enlarged by decoding; 1 without a box, or with an empty one.
  */
-internal fun sampleSizeFor(width: Int, height: Int, targetPx: Int?): Int {
-    if (targetPx == null || targetPx <= 0) return 1
+internal fun sampleSizeFor(width: Int, height: Int, box: PhotoBox?): Int {
+    if (box == null || box.widthPx <= 0 || box.heightPx <= 0) return 1
+    val toWidth = box.widthPx.toDouble() / width
+    val toHeight = box.heightPx.toDouble() / height
+    // Cropped, the photo is scaled until it covers the box; fitted, until it just fits inside it.
+    val scale = if (box.crop) maxOf(toWidth, toHeight) else minOf(toWidth, toHeight)
+    val shownWidth = ceil(width * scale)
+    val shownHeight = ceil(height * scale)
     var sample = 1
-    while (minOf(width, height) / (sample * 2) >= targetPx) sample *= 2
+    while (width / (sample * 2) >= shownWidth && height / (sample * 2) >= shownHeight) sample *= 2
     return sample
 }
 

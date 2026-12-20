@@ -47,6 +47,10 @@ class CreateAccountViewModel @Inject constructor(
         }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(credentials = it.credentials.copy(revealFirstError = false)) }
+    }
+
     fun submit() {
         val state = _uiState.value
         if (state.credentials.isSubmitting || state.confirmationSentTo != null) return

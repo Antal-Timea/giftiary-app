@@ -6,14 +6,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -25,10 +34,12 @@ import app.giftiary.R
 import app.giftiary.presentation.theme.GiftiaryTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.util.Locale
@@ -114,6 +125,73 @@ class QuickAddTest {
         assertFalse(open)
         assertEquals(listOf(QuickAddAction.PERSON), chosen)
     }
+
+    // ---- the drag handle ----
+
+    @Test
+    fun `the drag handle is a full touch target, and only a tap on it closes the sheet`() = assertHandleTarget()
+
+    @Test
+    fun `the drag handle keeps its touch target with large text`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertHandleTarget()
+    }
+
+    @Test
+    fun `dragging the handle down still closes the sheet`() {
+        val sheet = showSheet()
+
+        handle().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
+        compose.waitForIdle()
+
+        assertFalse(sheet.open)
+    }
+
+    @Test
+    fun `the handle still offers the dismiss action to accessibility services`() {
+        val sheet = showSheet()
+
+        handle().performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitForIdle()
+
+        assertFalse(sheet.open)
+        assertEquals(emptyList<QuickAddAction>(), sheet.chosen)
+    }
+
+    private fun assertHandleTarget() {
+        val sheet = showSheet()
+        handle().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+
+        // Just below the handle is the sheet's heading, which a tap leaves alone.
+        handle().performTouchInput { click(Offset(centerX, height + 4.dp.toPx())) }
+        compose.waitForIdle()
+        assertTrue(sheet.open)
+
+        // Just inside the handle's lower corner still counts.
+        handle().performTouchInput { click(Offset(2.dp.toPx(), height - 2.dp.toPx())) }
+        compose.waitForIdle()
+        assertFalse(sheet.open)
+        assertEquals(emptyList<QuickAddAction>(), sheet.chosen)
+    }
+
+    private class Sheet {
+        var open by mutableStateOf(true)
+        val chosen = mutableListOf<QuickAddAction>()
+    }
+
+    private fun showSheet(): Sheet {
+        val sheet = Sheet()
+        compose.setContent {
+            GiftiaryTheme {
+                Text("Home")
+                if (sheet.open) QuickAddSheet(onDismiss = { sheet.open = false }, onAction = { sheet.chosen += it })
+            }
+        }
+        return sheet
+    }
+
+    // Material puts the sheet's own click and dismiss actions on the node around the handle.
+    private fun handle() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
 
     @Test
     fun `gift entries preselect their direction, and the others open their add flows`() {

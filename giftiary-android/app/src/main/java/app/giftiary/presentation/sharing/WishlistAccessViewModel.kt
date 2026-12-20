@@ -132,12 +132,16 @@ class WishlistAccessViewModel @AssistedInject constructor(
      * Sends the invite. Whatever the address, success reads the same: the server's answer says
      * nothing about accounts, and neither does this screen.
      */
+    fun onEmailErrorRevealed() {
+        _state.update { state -> state.copy(emailForm = state.emailForm?.copy(revealError = false)) }
+    }
+
     fun onSendEmailInvite() {
         val form = _state.value.emailForm ?: return
         if (form.isSending) return
         val email = normalizedEmail(form.text)
         if (email == null) {
-            _state.update { it.copy(emailForm = form.copy(error = EmailInviteError.INVALID)) }
+            _state.update { it.copy(emailForm = form.copy(error = EmailInviteError.INVALID, revealError = true)) }
             return
         }
         _state.update { it.copy(emailForm = form.copy(isSending = true, error = null)) }
@@ -259,6 +263,11 @@ data class EmailInviteForm(
     val text: String = "",
     val error: EmailInviteError? = null,
     val isSending: Boolean = false,
+    /**
+     * Sending was refused because the address is not valid: the field takes focus once. A refusal
+     * from the server arrives later and does not move focus.
+     */
+    val revealError: Boolean = false,
 )
 
 /** Why an email invite was not sent; none of them says anything about an account. */

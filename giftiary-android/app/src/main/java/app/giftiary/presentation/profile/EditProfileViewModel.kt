@@ -166,13 +166,17 @@ class EditProfileViewModel @Inject constructor(
         _state.update { it.copy(nameInput = input, inputInvalid = false) }
     }
 
+    fun onFirstErrorRevealed() {
+        _state.update { it.copy(revealFirstError = false) }
+    }
+
     fun onSave() {
         val current = _state.value
         val loaded = current.profile as? ProfileContent.Loaded ?: return
         if (current.isSaving) return
         val name = when (val normalized = normalizeDisplayName(current.nameInput)) {
             DisplayNameInput.HasControlCharacters -> {
-                _state.update { it.copy(inputInvalid = true) }
+                _state.update { it.copy(inputInvalid = true, revealFirstError = true) }
                 return
             }
             is DisplayNameInput.Valid -> normalized.name
@@ -204,6 +208,8 @@ data class EditProfileUiState(
     val nameInput: String = "",
     /** The typed name has line breaks or other control characters. */
     val inputInvalid: Boolean = false,
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     val isSaving: Boolean = false,
     /** Shown once each. */
     val saved: Boolean = false,

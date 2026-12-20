@@ -4,6 +4,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasSetTextAction
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,7 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Show / hide on the two password fields of account creation, driven through the real form state. */
+/** Show / hide on the password fields of sign-in and account creation, driven through the real form state. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h1600dp")
@@ -44,6 +47,8 @@ class PasswordVisibilityTest {
 
     private val repository = FakeAuthRepository().apply { state.value = AuthState.SignedOut }
     private lateinit var navController: NavHostController
+    private var signIn by mutableStateOf(CredentialsUiState())
+    private var signInSubmits = 0
 
     /** Sign-in → create account, each form owning its state the way the auth graph scopes it. */
     private fun showApp() {
@@ -52,7 +57,17 @@ class PasswordVisibilityTest {
             GiftiaryTheme {
                 NavHost(navController, startDestination = "sign-in") {
                     composable("sign-in") {
-                        SignInContent(CredentialsUiState(), {}, {}, {}, {}, {}, emptyList(), ProviderSignInState.Idle, {})
+                        SignInContent(
+                            state = signIn,
+                            onEmailChange = { signIn = signIn.copy(email = it) },
+                            onPasswordChange = { signIn = signIn.copy(password = it) },
+                            onSubmit = { signInSubmits++ },
+                            onCreateAccount = {},
+                            onForgotPassword = {},
+                            providers = emptyList(),
+                            providerState = ProviderSignInState.Idle,
+                            onProvider = {},
+                        )
                     }
                     composable("create-account") { CreateAccount() }
                 }
@@ -201,7 +216,9 @@ class PasswordVisibilityTest {
         compose.runOnIdle { navController.popBackStack() }
         compose.waitForIdle()
         assertFalse("leaving lifts the screenshot block", secure)
-        compose.onNodeWithContentDescription("Show password").assertDoesNotExist()
+        // Back on sign-in, whose own password control starts hidden.
+        compose.onNodeWithContentDescription("Show confirmed password").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Hide password").assertDoesNotExist()
 
         openCreateAccount()
         assertEquals("", password().drawn())
@@ -212,13 +229,71 @@ class PasswordVisibilityTest {
         assertEquals(dots("again"), password().drawn())
     }
 
-    @Test
-    fun `sign-in is unchanged, with no show control on its password`() {
+    private fun showSignIn() {
         showApp()
         compose.runOnIdle { navController.popBackStack() }
         compose.waitForIdle()
+    }
 
-        compose.onNodeWithText("Password").assertExists()
+    // Email, then password, on sign-in.
+    private fun signInPassword() = compose.onAllNodes(hasSetTextAction())[1]
+
+    @Test
+    fun `sign-in's password starts hidden and its control shows and hides it, keeping what was typed`() {
+        showSignIn()
+        signInPassword().performTextInput("long enough")
+        assertEquals(dots("long enough"), signInPassword().drawn())
+        assertFalse(secure)
+
+        compose.onNodeWithContentDescription("Show password").performClick()
+        assertEquals("long enough", signInPassword().drawn())
         compose.onNodeWithContentDescription("Show password").assertDoesNotExist()
+        assertTrue(secure)
+
+        signInPassword().performTextInput("!")
+        assertEquals("long enough!", signInPassword().drawn())
+
+        compose.onNodeWithContentDescription("Hide password").performClick()
+        assertEquals(dots("long enough!"), signInPassword().drawn())
+        assertEquals("long enough!", signIn.password)
+        assertFalse(secure)
+    }
+
+    @Test
+    fun `sign-in still submits from the keyboard with the password shown`() {
+        showSignIn()
+        signInPassword().performTextInput("long enough")
+        compose.onNodeWithContentDescription("Show password").performClick()
+
+        signInPassword().performImeAction()
+
+        assertEquals(1, signInSubmits)
+        assertEquals("long enough", signInPassword().drawn())
+    }
+
+    @Test
+    @Config(qualifiers = "hu-w390dp-h1600dp")
+    fun `sign-in's control is named in Hungarian`() {
+        showSignIn()
+
+        compose.onNodeWithContentDescription("Jelszó megjelenítése").performClick()
+        compose.onNodeWithContentDescription("Jelszó elrejtése").assertExists()
+    }
+
+    @Test
+    fun `leaving sign-in with the password shown lifts the block, and coming back it is hidden`() {
+        showSignIn()
+        signInPassword().performTextInput("long enough")
+        compose.onNodeWithContentDescription("Show password").performClick()
+        assertTrue(secure)
+
+        openCreateAccount()
+        assertFalse("account creation shows nothing yet", secure)
+
+        compose.runOnIdle { navController.popBackStack() }
+        compose.waitForIdle()
+        assertEquals(dots("long enough"), signInPassword().drawn())
+        compose.onNodeWithContentDescription("Show password").assertExists()
+        assertFalse(secure)
     }
 }

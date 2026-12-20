@@ -295,6 +295,93 @@ class SupabaseRemoteReaderTest {
 
     // ---- accounts ----
 
+    // ---- photo references ----
+
+    @Test
+    fun `photo references are looked up in every table naming photos, deleted rows included, page by page`() = runTest {
+        val kept = "$alice/00000000-0000-4000-8000-000000000001.jpg"
+        val moved = "$alice/00000000-0000-4000-8000-000000000002.jpg"
+        val unnamed = "$alice/00000000-0000-4000-8000-000000000003.jpg"
+        tables["gifts"] = listOf(
+            RemoteTestData.gift(UUID.fromString("10000000-0000-4000-8000-000000000001"), alice, mapOf("photo_path" to kept)),
+            RemoteTestData.gift(UUID.fromString("10000000-0000-4000-8000-000000000002"), alice, mapOf("photo_path" to moved)),
+            RemoteTestData.gift(
+                UUID.fromString("10000000-0000-4000-8000-000000000003"), alice,
+                mapOf("photo_path" to kept, "deleted_at" to "2026-05-12T10:00:00Z"),
+            ),
+        )
+        tables["wishes"] = listOf(RemoteTestData.wish(UUID.fromString("20000000-0000-4000-8000-000000000001"), alice, mapOf("photo_path" to moved)))
+
+        val named = reader.findPhotoReferences(alice(), listOf(kept, moved, unnamed))
+
+        assertEquals(setOf(kept, moved), named)
+        assertEquals(listOf("gift_ideas", "gifts", "people", "wishes"), requests.map { it.url.encodedPath.substringAfterLast('/') }.distinct().sorted())
+        // Pages of two: the gifts' three rows take two pages and an empty one.
+        assertEquals(3, requests.count { it.url.encodedPath.endsWith("/gifts") })
+        requests.forEach { request ->
+            assertEquals("eq.$alice", request.url.parameters["owner_user_id"])
+            assertEquals(setOf(kept, moved, unnamed), parsedIn(request.url.parameters["photo_path"]!!))
+            assertEquals("id.asc.nullslast", request.url.parameters["order"])
+            assertTrue(request.url.parameters.names().none { it == "deleted_at" })
+        }
+    }
+
+    @Test
+    fun `a short page does not end a photo reference lookup`() = runTest {
+        val path = "$alice/00000000-0000-4000-8000-000000000001.jpg"
+        tables["gifts"] = (1..3).map { RemoteTestData.gift(UUID.fromString("1000000$it-0000-4000-8000-000000000000"), alice, mapOf("photo_path" to path)) }
+        answer = { request -> serve(request, cap = 1) }
+
+        assertEquals(setOf(path), reader.findPhotoReferences(alice(), listOf(path)))
+        assertEquals(4, requests.count { it.url.encodedPath.endsWith("/gifts") })
+    }
+
+    @Test
+    fun `a photo reference answer of another owner or naming a path not asked about is refused`() = runTest {
+        val path = "$alice/00000000-0000-4000-8000-000000000001.jpg"
+        answer = { respondRows(listOf(RemoteTestData.gift(UUID.randomUUID(), bob, mapOf("photo_path" to path)))) }
+        assertFailure(RemoteFailure.SERVER) { reader.findPhotoReferences(alice(), listOf(path)) }
+
+        answer = { respondRows(listOf(RemoteTestData.gift(UUID.randomUUID(), alice, mapOf("photo_path" to "$alice/other.jpg")))) }
+        assertFailure(RemoteFailure.SERVER) { reader.findPhotoReferences(alice(), listOf(path)) }
+    }
+
+    @Test
+    fun `missing photos are asked of the server's function, a page after the cursor`() = runTest {
+        val first = "$alice/00000000-0000-4000-8000-000000000001.jpg"
+        val second = "$alice/00000000-0000-4000-8000-000000000002.jpg"
+        answer = { respond("""["$first", "$second"]""", HttpStatusCode.OK, JSON_HEADERS) }
+
+        assertEquals(listOf(first, second), reader.findMissingPhotos(alice(), after = null))
+        val request = requests.single()
+        assertTrue(request.url.encodedPath.endsWith("/rpc/missing_photo_paths"))
+        val body = (request.body as io.ktor.http.content.TextContent).text
+        assertTrue(body, body.contains("\"p_limit\":$MISSING_PHOTOS_PAGE"))
+    }
+
+    @Test
+    fun `a missing-photo answer naming another account's path, out of order or before the cursor is refused`() = runTest {
+        val mine = "$alice/00000000-0000-4000-8000-000000000002.jpg"
+        val earlier = "$alice/00000000-0000-4000-8000-000000000001.jpg"
+        answer = { respond("""["$bob/00000000-0000-4000-8000-000000000001.jpg"]""", HttpStatusCode.OK, JSON_HEADERS) }
+        assertFailure(RemoteFailure.SERVER) { reader.findMissingPhotos(alice(), after = null) }
+
+        answer = { respond("""["$mine", "$earlier"]""", HttpStatusCode.OK, JSON_HEADERS) }
+        assertFailure(RemoteFailure.SERVER) { reader.findMissingPhotos(alice(), after = null) }
+
+        answer = { respond("""["$earlier"]""", HttpStatusCode.OK, JSON_HEADERS) }
+        assertFailure(RemoteFailure.SERVER) { reader.findMissingPhotos(alice(), after = mine) }
+
+        answer = { respond("""["not a path"]""", HttpStatusCode.OK, JSON_HEADERS) }
+        assertFailure(RemoteFailure.SERVER) { reader.findMissingPhotos(alice(), after = null) }
+    }
+
+    @Test
+    fun `no paths asked about makes no request`() = runTest {
+        assertEquals(emptySet<String>(), reader.findPhotoReferences(alice(), emptyList()))
+        assertTrue(requests.isEmpty())
+    }
+
     @Test
     fun `every request carries the captured account's token, never the publishable key`() = runTest {
         tables["people"] = listOf(RemoteTestData.person(UUID.randomUUID(), alice))
@@ -398,8 +485,10 @@ class SupabaseRemoteReaderTest {
         val owner = request.url.parameters["owner_user_id"]!!.removePrefix("eq.")
         val after = request.url.parameters["id"]?.removePrefix("gt.")
         val limit = minOf(request.url.parameters["limit"]!!.toInt(), cap)
+        val photoPaths = request.url.parameters["photo_path"]?.let { parsedIn(it) }
         val rows = tables[table].orEmpty()
             .filter { it.text("owner_user_id") == owner && (after == null || it.text("id") > after) }
+            .filter { photoPaths == null || it.text("photo_path") in photoPaths }
             .sortedBy { it.text("id") }
             .take(limit)
         return respondRows(rows)
@@ -415,6 +504,10 @@ class SupabaseRemoteReaderTest {
     )
 
     private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+    /** The values of a PostgREST `in.(...)` filter, quoted ones unquoted. */
+    private fun parsedIn(filter: String): Set<String> =
+        filter.removePrefix("in.(").removeSuffix(")").split(",").map { it.removeSurrounding("\"") }.toSet()
 
     private suspend fun assertFailure(expected: RemoteFailure, block: suspend () -> Unit): RemoteException {
         val failure = runCatching { block() }.exceptionOrNull()

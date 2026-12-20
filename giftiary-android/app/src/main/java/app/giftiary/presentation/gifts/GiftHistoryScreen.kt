@@ -340,7 +340,7 @@ private fun HistoryRow(
                 Text(
                     text = giftPrice(price),
                     style = GiftiaryType.metadata,
-                    color = colors.textTertiary,
+                    color = colors.textSecondary,
                 )
             }
         },

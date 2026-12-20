@@ -45,6 +45,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import app.giftiary.testing.textColor
+import app.giftiary.presentation.theme.GiftiaryColors
+import app.giftiary.presentation.theme.LightGiftiaryColors
+import app.giftiary.presentation.theme.DarkGiftiaryColors
 
 /** Where Home puts its parts at each width class, measured on the laid-out screen. */
 // SDK 34: Espresso, which the Compose test rule drives input through, does not run on later SDKs here.
@@ -185,5 +189,25 @@ class HomeLayoutTest {
         compose.onNodeWithText(reminder).assertDoesNotExist()
         val status = bounds(sync)
         assertTrue("sync status in the second column", status.left > bounds(comingUp).left + 550.dp)
+    }
+
+    @Test
+    fun `the hero's words use the hero ink and an empty plan the attention coral, light`() = assertHeroAndPlanColours(LightGiftiaryColors)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `the hero's words use the hero ink and an empty plan the attention coral, dark`() = assertHeroAndPlanColours(DarkGiftiaryColors)
+
+    private fun assertHeroAndPlanColours(colors: GiftiaryColors) {
+        val anna = person("Anna")
+        val birthday = occasion(anna.id, OccasionDetails(OccasionType.BIRTHDAY, null, 3, 11, 1990, true))
+        val item = ComingUpItem(UpcomingOccasion(birthday, anna, LocalDate.of(2026, 11, 3), 0, 36), OccasionPlan(ideas = 0, bought = 0))
+        showHome(width = 390.dp, widthClass = WidthClass.COMPACT, comingUp = ComingUpContent.Loaded(listOf(item)))
+
+        listOf("GIFTIARY", title).forEach {
+            assertEquals(it, colors.onHero, compose.onNodeWithText(it, useUnmergedTree = true).textColor())
+        }
+        assertEquals(colors.onHero, compose.onNodeWithText("Small gifts", substring = true, useUnmergedTree = true).textColor())
+        assertEquals(colors.attentionText, compose.onNodeWithText("No ideas yet", useUnmergedTree = true).textColor())
     }
 }

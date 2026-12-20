@@ -86,10 +86,13 @@ select hasnt_column('public', 'people', 'expected_version', 'updates carry no ex
 select functions_are('public', array[
     'create_wishlist_invite', 'revoke_wishlist_invite', 'list_wishlist_access', 'remove_wishlist_member',
     'redeem_wishlist_invite', 'leave_wishlist', 'get_shared_wishlists', 'get_shared_wishlist',
-    'reserve_wish', 'release_wish', 'delete_my_account', 'get_owner_reserved_wishes',
+    'reserve_wish', 'release_wish', 'delete_my_account', 'prepare_account_deletion', 'account_deletion_outcome',
+    'get_owner_reserved_wishes',
     'create_recipient_invite', 'list_recipient_invites', 'revoke_recipient_invite', 'get_my_invites', 'respond_to_invite',
-    'register_device_proof', 'device_proof_is_live', 'can_read_shared_wish_photo'],
-    'the API schema has no sync write function, only the sharing, reservation, account deletion and device proof calls and the wish photo check');
+    'register_device_proof', 'device_proof_is_live', 'can_read_shared_wish_photo',
+    'may_write_own_storage', 'own_storage_account_exists',
+    'storage_purge_claim', 'storage_purge_settle', 'storage_purge_health', 'missing_photo_paths'],
+    'the API schema has no sync write function, only the sharing, reservation, account deletion and device proof calls, the wish photo check, the own-storage checks, the purge worker''s calls and the missing-photo check');
 
 select * from finish();
 rollback;

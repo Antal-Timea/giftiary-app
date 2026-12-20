@@ -33,6 +33,6 @@ enum class PhotoTransferKind {
     /** The photo is on this device only; the row naming it is not pushed until this succeeds. */
     UPLOAD,
 
-    /** No row names the photo any more; its object is removed once the row's change has been pushed. */
+    /** No row here names the photo any more; its object is removed once the row's change has been pushed and no row of the backend names it. */
     DELETE,
 }

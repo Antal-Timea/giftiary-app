@@ -110,6 +110,9 @@ class SharingViewModelsTest {
             viewModel.onEmailChanged(text)
             viewModel.onSendEmailInvite()
             assertEquals(text, EmailInviteError.INVALID, viewModel.state.value.emailForm?.error)
+            assertTrue("focus goes to the address", viewModel.state.value.emailForm!!.revealError)
+            viewModel.onEmailErrorRevealed()
+            assertFalse(viewModel.state.value.emailForm!!.revealError)
         }
         assertEquals(listOf("list"), sharing.emailCalls)
 

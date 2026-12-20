@@ -19,20 +19,24 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.UUID
 
 /**
- * Token changes, checked against the real supabase-kt [Auth] (in-memory storage, no network): the
- * coordinator's retry after a refresh relies on the SDK reporting a refreshed session this way.
+ * When the session becomes usable, checked against the real supabase-kt [Auth] (in-memory storage,
+ * no network): the coordinator's retry after a refresh or a return to the foreground relies on the
+ * SDK reporting the session this way.
  */
 @OptIn(ExperimentalCoroutinesApi::class, SupabaseInternal::class)
 @RunWith(RobolectricTestRunner::class)
@@ -74,7 +78,7 @@ class RemoteAccountsTest {
 
     private fun TestScope.changes(): List<Unit> {
         val changes = mutableListOf<Unit>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { accounts.accessTokenChanges.toList(changes) }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { accounts.sessionUsable.toList(changes) }
         return changes
     }
 
@@ -111,7 +115,7 @@ class RemoteAccountsTest {
     }
 
     @Test
-    fun `the same token again, e g reloaded when the app returns, is not a change`() = runTest {
+    fun `the same token reloaded when the app returns is usable again, once`() = runTest {
         val first = session(alice, "t1")
         auth.importSession(first, autoRefresh = false, source = SessionSource.Storage)
         val changes = changes()
@@ -119,10 +123,61 @@ class RemoteAccountsTest {
         // What the SDK's lifecycle hook does across background and foreground.
         auth.stopAutoRefreshForCurrentSession()
         auth.setSessionStatus(SessionStatus.Initializing)
+        assertEquals("going to the background is not a reason to retry", 1, changes.size)
         auth.loadFromStorage(autoRefresh = false)
+
+        assertEquals(2, changes.size)
+        assertEquals(token(alice, "t1"), accounts.capture(alice).accessToken)
+    }
+
+    @Test
+    fun `the same token published again without a gap, e g with another source, is not reported again`() = runTest {
+        val first = session(alice, "t1")
         auth.importSession(first, autoRefresh = false, source = SessionSource.Storage)
+        val changes = changes()
+
+        auth.importSession(first, autoRefresh = false, source = SessionSource.Refresh(first))
+        auth.importSession(first.copy(user = first.user), autoRefresh = false, source = SessionSource.Storage)
 
         assertEquals(1, changes.size)
+    }
+
+    @Test
+    fun `losing the session and then signing out report nothing, until a token is back`() = runTest {
+        val first = session(alice, "t1")
+        auth.importSession(first, autoRefresh = false, source = SessionSource.Storage)
+        val changes = changes()
+
+        auth.setSessionStatus(SessionStatus.Initializing)
+        auth.clearSession()
+        assertEquals(1, changes.size)
+
+        auth.importSession(first, autoRefresh = false, source = SessionSource.Storage)
+        assertEquals(2, changes.size)
+    }
+
+    @Test
+    fun `awaitUsable returns at once for a usable session of the account, and waits otherwise`() = runTest {
+        auth.importSession(session(alice, "t1"), autoRefresh = false, source = SessionSource.Storage)
+        accounts.awaitUsable(alice)
+
+        val waiting = async(UnconfinedTestDispatcher(testScheduler)) { accounts.awaitUsable(bob) }
+        assertFalse("another account's token is not usable for Bob", waiting.isCompleted)
+        auth.setSessionStatus(SessionStatus.Initializing)
+        assertFalse(waiting.isCompleted)
+        auth.importSession(session(bob, "b1"), autoRefresh = false, source = SessionSource.Storage)
+        assertTrue(waiting.isCompleted)
+    }
+
+    @Test
+    fun `awaitUsable waits only through a refusal, never through a failure of the session itself`() = runTest {
+        val broken = RemoteAccounts(object : Auth by auth {
+            override fun currentSessionOrNull(): UserSession = error("broken session store")
+        })
+
+        val failure = runCatching { broken.awaitUsable(alice) }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
     }
 
     @Test

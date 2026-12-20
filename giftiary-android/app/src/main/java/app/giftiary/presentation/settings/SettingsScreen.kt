@@ -1,5 +1,12 @@
 package app.giftiary.presentation.settings
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -26,8 +33,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -38,6 +49,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.giftiary.BuildConfig
 import app.giftiary.R
@@ -90,7 +102,7 @@ class SettingsActions(
 
 /**
  * The approved Settings board's groups, holding what Giftiary has: occasion reminders, the privacy
- * policy, the version, and the account. The name others see is edited from Profile.
+ * policy, sharing the app, feedback, the version, and the account. The name others see is edited from Profile.
  */
 @Composable
 fun SettingsContent(
@@ -122,7 +134,13 @@ fun SettingsContent(
             }
             Group(stringResource(R.string.settings_privacy_data))
             PrivacyPolicyLink()
+            GiftiaryDivider()
+            TermsLink()
             Group(stringResource(R.string.settings_about))
+            ShareAppRow()
+            GiftiaryDivider()
+            FeedbackRow()
+            GiftiaryDivider()
             SettingsRow(
                 title = stringResource(R.string.settings_version),
                 trailing = { Text(text = BuildConfig.VERSION_NAME, style = GiftiaryType.body, color = GiftiaryTheme.colors.textPrimary) },
@@ -235,13 +253,104 @@ private fun ReminderRow(state: ReminderCardState, actions: ReminderCardActions) 
     }
 }
 
+/**
+ * Offers Giftiary's website to whoever the user picks, through Android's share sheet. Only the
+ * invitation and the address go with it, nothing about the user or their data, and nothing is sent
+ * from here, so it works offline too. Opening the share sheet is not taken to mean anything was shared.
+ */
+@Composable
+internal fun ShareAppRow() {
+    val context = LocalContext.current
+    val title = stringResource(R.string.settings_share_app)
+    val text = stringResource(R.string.share_app_text, stringResource(R.string.share_app_url))
+    val noApp = stringResource(R.string.share_app_no_app)
+    SettingsRow(
+        title = title,
+        supporting = stringResource(R.string.settings_share_app_detail),
+        onClick = {
+            try {
+                context.startActivity(shareAppIntent(text, title))
+            } catch (_: ActivityNotFoundException) {
+                // Not an app error, but the tap must not look broken either.
+                Toast.makeText(context, noApp, Toast.LENGTH_SHORT).show()
+            }
+        },
+    )
+}
+
+/** Android's share sheet for plain [text], with no app chosen in advance. */
+internal fun shareAppIntent(text: String, chooserTitle: String): Intent = Intent.createChooser(
+    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+    chooserTitle,
+)
+
+/**
+ * Opens a new email to the published support address in the user's mail app, with only a subject
+ * and a short prompt: nothing about the user or the device is added, and nothing is sent until they
+ * send it themselves. The address is always readable under the title; without a mail app it can
+ * also be copied, but only when the user asks for it.
+ */
+@Composable
+internal fun FeedbackRow() {
+    val context = LocalContext.current
+    val address = stringResource(R.string.feedback_address)
+    val subject = stringResource(R.string.feedback_subject)
+    val body = stringResource(R.string.feedback_body)
+    val noApp = stringResource(R.string.feedback_no_app)
+    val copied = stringResource(R.string.feedback_address_copied)
+    var noMailApp by rememberSaveable { mutableStateOf(false) }
+    Column {
+        SettingsRow(
+            title = stringResource(R.string.settings_feedback),
+            supporting = stringResource(R.string.settings_feedback_detail, address),
+            onClick = {
+                try {
+                    context.startActivity(feedbackIntent(address, subject, body))
+                } catch (_: ActivityNotFoundException) {
+                    noMailApp = true
+                    Toast.makeText(context, noApp, Toast.LENGTH_LONG).show()
+                }
+            },
+        )
+        if (noMailApp) {
+            GiftiaryTextAction(
+                text = stringResource(R.string.feedback_copy_address),
+                onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText(address, address))
+                    // From Android 13 the system confirms a copy itself.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.padding(bottom = GiftiarySpacing.s),
+                underline = true,
+            )
+        }
+    }
+}
+
+/** An email to [address] only: SENDTO with a mailto address, so only mail apps offer to handle it. */
+internal fun feedbackIntent(address: String, subject: String, body: String): Intent = Intent(
+    Intent.ACTION_SENDTO,
+    "mailto:${Uri.encode(address, "@")}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}".toUri(),
+)
+
 /** Opens the published privacy policy in the browser, in the app's language. */
 @Composable
-internal fun PrivacyPolicyLink(modifier: Modifier = Modifier) {
+internal fun PrivacyPolicyLink(modifier: Modifier = Modifier) =
+    WebPageLink(stringResource(R.string.settings_privacy_policy), stringResource(R.string.settings_privacy_policy_url), modifier)
+
+/** Opens the published Terms of Service in the browser, in the app's language. */
+@Composable
+internal fun TermsLink(modifier: Modifier = Modifier) =
+    WebPageLink(stringResource(R.string.settings_terms), stringResource(R.string.settings_terms_url), modifier)
+
+@Composable
+private fun WebPageLink(title: String, url: String, modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
-    val url = stringResource(R.string.settings_privacy_policy_url)
     GiftiaryRow(
-        title = stringResource(R.string.settings_privacy_policy),
+        title = title,
         modifier = modifier,
         trailing = {
             Icon(
@@ -293,7 +402,9 @@ private fun DeleteAccountPage(dialog: DeleteAccountDialog, actions: SettingsActi
                 text = stringResource(
                     when (dialog.failure) {
                         AccountDeletionFailure.NETWORK -> R.string.sharing_network_error
-                        AccountDeletionFailure.SERVER -> R.string.sharing_server_error
+                        // Not thrown: a deletion whose outcome is unknown is settled on the gate.
+                        AccountDeletionFailure.SERVER, AccountDeletionFailure.UNCONFIRMED, AccountDeletionFailure.UNVERIFIABLE ->
+                            R.string.sharing_server_error
                     },
                 ),
                 modifier = Modifier

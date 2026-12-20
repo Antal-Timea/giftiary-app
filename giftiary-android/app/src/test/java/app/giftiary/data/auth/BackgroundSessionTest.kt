@@ -247,7 +247,7 @@ class BackgroundSessionTest {
         sentToBackground(session(stale, "refresh", expiresAt = now.minusSeconds(60)))
         val accounts = RemoteAccounts(auth)
         var tokenChanges = 0
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { accounts.accessTokenChanges.collect { tokenChanges++ } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { accounts.sessionUsable.collect { tokenChanges++ } }
         val published = publishedTokens()
         val held = CompletableDeferred<Unit>()
         val arrived = CompletableDeferred<Unit>()

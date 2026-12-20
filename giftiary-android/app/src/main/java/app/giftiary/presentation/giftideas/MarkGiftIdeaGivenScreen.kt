@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -47,7 +48,10 @@ import app.giftiary.presentation.components.GiftiaryDateField
 import app.giftiary.presentation.components.GiftiaryPrimaryButton
 import app.giftiary.presentation.components.GiftiaryTextAction
 import app.giftiary.presentation.components.GiftiaryTextField
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.gifts.giftPrice
 import app.giftiary.presentation.gifts.priceErrorText
@@ -83,6 +87,7 @@ fun MarkGiftIdeaGivenScreen(
         onDateChange = viewModel::onDateChange,
         onPriceChange = viewModel::onPriceChange,
         onConfirm = viewModel::confirm,
+        onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
     )
 }
 
@@ -94,6 +99,7 @@ fun MarkGiftIdeaGivenScreen(
     onPriceChange: (String) -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
+    onFirstErrorRevealed: () -> Unit = {},
 ) {
     val colors = GiftiaryTheme.colors
     Box(modifier = modifier.fillMaxSize()) {
@@ -138,6 +144,7 @@ fun MarkGiftIdeaGivenScreen(
                     onDateChange = onDateChange,
                     onPriceChange = onPriceChange,
                     onConfirm = onConfirm,
+                    onFirstErrorRevealed = onFirstErrorRevealed,
                 )
             }
             GiftiaryTextAction(
@@ -161,7 +168,8 @@ private fun SheetMessage(message: String?) {
         contentAlignment = Alignment.Center,
     ) {
         if (message == null) {
-            CircularProgressIndicator(color = GiftiaryTheme.colors.textPrimary)
+            val label = stringResource(R.string.progress_loading)
+            CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = label }, color = GiftiaryTheme.colors.textPrimary)
         } else {
             Text(
                 text = message,
@@ -183,9 +191,12 @@ private fun MarkGivenForm(
     onDateChange: (LocalDate) -> Unit,
     onPriceChange: (String) -> Unit,
     onConfirm: () -> Unit,
+    onFirstErrorRevealed: () -> Unit,
 ) {
     val colors = GiftiaryTheme.colors
     val canEdit = state.status == MarkGivenStatus.READY && !state.isBusy
+    val priceFocus = rememberErrorFocus()
+    RevealFirstError(state.revealFirstError, onFirstErrorRevealed, (state.priceError != null) to priceFocus)
     Column(verticalArrangement = Arrangement.spacedBy(GiftiarySpacing.l)) {
         Row(
             modifier = Modifier
@@ -224,7 +235,7 @@ private fun MarkGivenForm(
                 value = state.price,
                 onValueChange = onPriceChange,
                 label = stringResource(R.string.gift_idea_final_price_optional),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(priceFocus),
                 errorMessage = state.priceError?.let { priceErrorText(it, state.currencyCode) },
                 enabled = canEdit,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),

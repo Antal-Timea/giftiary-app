@@ -360,7 +360,7 @@ class DeletedAccountCheckTest {
     fun `an account this device is deleting itself is left to its own deletion`() = runTest {
         seedAliceAndBob()
         aliceWasSignedIn()
-        marker.set(alice.id)
+        marker.set(alice.id, DeviceProofs.newSecret())
         server.delete(alice.id)
         auth.state.value = AuthState.SignedOut
 

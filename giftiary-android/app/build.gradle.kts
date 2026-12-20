@@ -22,8 +22,8 @@ android {
         applicationId = "app.giftiary"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.1.0-beta.9"
+        versionCode = 11
+        versionName = "0.1.0-beta.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -143,6 +143,11 @@ val checkReleaseBackend = tasks.register("checkReleaseBackend") {
 val releaseOutputTasks = setOf("minifyReleaseWithR8", "packageRelease", "packageReleaseBundle", "signReleaseBundle")
 tasks.configureEach {
     if (name in releaseOutputTasks) dependsOn(checkReleaseSigning, checkReleaseBackend)
+}
+
+// The M2 tests (app.giftiary.m2) need a local Supabase stack: run only with -Pm2, and then alone.
+tasks.withType<Test>().configureEach {
+    if (project.hasProperty("m2")) filter.includeTestsMatching("app.giftiary.m2.*") else exclude("app/giftiary/m2/**")
 }
 
 room {

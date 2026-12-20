@@ -465,10 +465,12 @@ private fun SharedListRow(wishlist: SharedWishlistSummary, onClick: () -> Unit) 
 
 @Composable
 private fun SharedProgress() {
+    val label = stringResource(R.string.progress_loading)
     LinearProgressIndicator(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = GiftiarySpacing.browseGutter, vertical = GiftiarySpacing.m),
+            .padding(horizontal = GiftiarySpacing.browseGutter, vertical = GiftiarySpacing.m)
+            .semantics { contentDescription = label },
         color = GiftiaryTheme.colors.primaryAction,
         trackColor = GiftiaryTheme.colors.divider,
     )

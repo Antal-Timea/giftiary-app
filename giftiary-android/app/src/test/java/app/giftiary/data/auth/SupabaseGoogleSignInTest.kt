@@ -2,12 +2,12 @@ package app.giftiary.data.auth
 
 import app.giftiary.domain.repository.AuthError
 import app.giftiary.domain.repository.AuthException
+import app.giftiary.testing.AwaitableCodeVerifierCache
 import app.giftiary.testing.FakeGoogleIdTokens
 import app.giftiary.testing.noProviderPages
 import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.FlowType
-import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.createSupabaseClient
@@ -55,11 +55,12 @@ class SupabaseGoogleSignInTest {
         answer(request)
     }
 
+    private val verifiers = AwaitableCodeVerifierCache()
     private val auth: Auth = createSupabaseClient("https://example.supabase.co", "publishable-key") {
         httpEngine = engine
         install(Auth) {
             sessionManager = MemorySessionManager()
-            codeVerifierCache = MemoryCodeVerifierCache()
+            codeVerifierCache = verifiers
             autoLoadFromStorage = false
             autoSetupPlatform = false
             alwaysAutoRefresh = false
@@ -173,7 +174,7 @@ class SupabaseGoogleSignInTest {
     fun `a Google token that arrives during a recovery is not used, so the new password stays with the recovered account`() = runTest {
         val recovered = UUID.randomUUID()
         answer = { respondJson("{}") }
-        repository.requestPasswordReset("anna@example.com")
+        verifiers.savedBy { repository.requestPasswordReset("anna@example.com") }
         answer = { respondJson(sessionJson(recovered)) }
         repository.exchangeRecoveryCode("recovery-code")
 

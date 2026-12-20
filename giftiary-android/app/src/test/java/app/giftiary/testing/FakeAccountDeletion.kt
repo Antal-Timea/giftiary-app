@@ -34,7 +34,13 @@ class FakeAccountDeletion : AccountDeletion {
         retryCalls++
     }
 
-    override fun onDeletedShown() {
+    var signInAgainCalls = 0
+
+    override fun signInAgain() {
+        signInAgainCalls++
+    }
+
+    override fun onResultShown() {
         state.value = AccountDeletionState.Idle
     }
 }

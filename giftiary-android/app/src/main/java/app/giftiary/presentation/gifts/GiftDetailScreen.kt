@@ -234,7 +234,8 @@ private fun GiftHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(HERO_HEIGHT)
+            // At least the approved height; a long name at large text makes it taller instead.
+            .heightIn(min = HERO_HEIGHT)
             .clip(GiftiaryShapes.hero)
             .background(colors.surfaceContext),
     ) {
@@ -242,13 +243,14 @@ private fun GiftHero(
             Image(
                 bitmap = image,
                 contentDescription = stringResource(R.string.gift_photo_description),
-                modifier = Modifier.fillMaxSize(),
+                // Matched to the hero rather than filling it, so a long name still sets its height.
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
             )
             // Darkens only towards the bottom, where the name sits, so the photo stays itself.
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             0f to colors.photoScrim.copy(alpha = 0.06f),
@@ -298,7 +300,9 @@ private fun GiftHero(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .widthIn(max = HERO_TEXT_MAX_WIDTH)
-                .padding(start = GiftiarySpacing.browseGutter, end = GiftiarySpacing.browseGutter, bottom = GiftiarySpacing.xl),
+                // Below the status bar and the hero buttons, as on Person detail.
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = GiftiarySpacing.browseGutter, end = GiftiarySpacing.browseGutter, top = HERO_BAR_HEIGHT, bottom = GiftiarySpacing.xl),
         ) {
             val direction = entry.gift.direction
             val lineColor = if (onImage) colors.onPhoto else directionColor(direction)
@@ -452,6 +456,9 @@ private fun GiftNote(note: String, modifier: Modifier = Modifier) {
 }
 
 private val HERO_HEIGHT = 400.dp
+
+// The hero buttons' 48dp targets and their vertical padding.
+private val HERO_BAR_HEIGHT = 64.dp
 
 // The name keeps to the photo's left, clear of the fallback glyph, as on the board.
 private val HERO_TEXT_MAX_WIDTH = 324.dp

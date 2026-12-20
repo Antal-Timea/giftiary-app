@@ -46,12 +46,17 @@ class RecoveryViewModel @Inject constructor(
                     confirmationError = errors.firstOrNull { e ->
                         e == CredentialsInputError.CONFIRMATION_REQUIRED || e == CredentialsInputError.PASSWORDS_DO_NOT_MATCH
                     },
+                    revealFirstError = true,
                 )
             }
             return
         }
         recovery.setPassword(current.password)
         _input.value = NewPasswordInput()
+    }
+
+    fun onFirstErrorRevealed() {
+        _input.update { it.copy(revealFirstError = false) }
     }
 
     fun onRetry() = recovery.retry()
@@ -74,6 +79,8 @@ data class NewPasswordInput(
     val confirmation: String = "",
     val passwordError: CredentialsInputError? = null,
     val confirmationError: CredentialsInputError? = null,
+    /** A submit just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
 ) {
     // Keeps the password out of logs.
     override fun toString(): String = "NewPasswordInput(passwordError=$passwordError, confirmationError=$confirmationError)"

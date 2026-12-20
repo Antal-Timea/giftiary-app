@@ -39,10 +39,12 @@ import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionSource
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.createSupabaseClient
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,6 +58,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -133,7 +136,7 @@ class ForegroundSyncCoordinatorTest {
         backend = FakeBackend(database)
         photoSync = GiftPhotoSync(
             database.photoTransferDao(), database.giftDao(), database.giftIdeaDao(), database.personDao(), database.wishDao(), database.syncOperationDao(),
-            GiftPhotoFiles(ApplicationProvider.getApplicationContext()), photoRemote, clock,
+            GiftPhotoFiles(ApplicationProvider.getApplicationContext()), photoRemote, backend, clock,
         )
         runner = SyncRunner(
             database.syncOperationDao(),
@@ -1074,8 +1077,8 @@ class ForegroundSyncCoordinatorTest {
         val coordinator = startIdle(owner = alice, secret = "t1")
         val bela = remotePerson("Béla")
         var reads = 0
-        // The push run's token read succeeds; the pull's finds no session.
-        tokenRead = { session -> if (++reads == 2) null else session }
+        // The push run's token read succeeds; from the pull's on, there is no session until a new one.
+        tokenRead = { session -> if (++reads >= 2) null else session }
 
         coordinator.requestFullSync()
         advanceUntilIdle()
@@ -1424,6 +1427,297 @@ class ForegroundSyncCoordinatorTest {
         }
     }
 
+    // ---- the session coming back (SYNC-001) ----
+
+    /** What supabase-kt does when the app goes to the background: the session stays stored. */
+    private fun toBackground() = auth.setSessionStatus(SessionStatus.Initializing)
+
+    /** What it does when the app returns with a token not due for refresh: the same token again. */
+    private suspend fun backToForeground(owner: UUID = alice, secret: String = "t1") = importSession(owner, secret)
+
+    @Test
+    fun `a full sync asked for on return, before the session is back, pulls once the same token is back`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        val bela = remotePerson("Béla")
+        toBackground()
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+        assertEquals(0, pulls())
+        assertTrue(logs().contains("No account to sync: UNAUTHENTICATED"))
+
+        backToForeground()
+        advanceUntilIdle()
+
+        assertEquals(1, pulls())
+        assertEquals(listOf(token(alice, "t1")), backend.fetchTokens.distinct())
+        assertNotNull(database.personDao().findById(bela, alice))
+    }
+
+    @Test
+    fun `a restore that happens before the session watcher ever sees the session gone still pulls`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        val bela = remotePerson("Béla")
+        val before = auth.sessionStatus.value
+        // The drain refuses for want of a token; the very same session is back before the watcher
+        // runs again, so the watcher never sees it gone and the session's state never changes for it.
+        var restored = false
+        tokenRead = { session ->
+            if (session == null && !restored) {
+                restored = true
+                auth.setSessionStatus(before)
+            }
+            session
+        }
+        coordinator.requestFullSync()
+        toBackground()
+        advanceUntilIdle()
+
+        assertTrue("the drain was refused", restored)
+        assertEquals(1, pulls())
+        assertNotNull(database.personDao().findById(bela, alice))
+    }
+
+    /**
+     * The session goes and comes back within one token read, so the session watcher never sees it
+     * gone: only the wait a refused capture leaves can wake the next drain.
+     */
+    private fun gapAtRead(): UserSession? {
+        val before = auth.sessionStatus.value
+        auth.setSessionStatus(SessionStatus.Initializing)
+        auth.setSessionStatus(before)
+        return null
+    }
+
+    @Test
+    fun `a refusal while the woken wait is still finishing leaves a wait of its own`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        val bela = remotePerson("Béla")
+        val appJob = checkNotNull(appScope.coroutineContext[Job])
+        val running = appJob.children.toSet()
+        // Holds the first wait in its last moment, after it has woken a drain and before its
+        // coroutine completes, as a thread of the application scope may be held on a busy device.
+        val finishing = CompletableDeferred<Unit>()
+        var reads = 0
+        tokenRead = { session ->
+            when (++reads) {
+                // The first drain's capture: refused, and the first wait is left.
+                1 -> gapAtRead()
+                // The first wait's check: the session is usable, so it wakes the second drain.
+                2 -> {
+                    val wait = appJob.children.single { it !in running }
+                    CoroutineScope(wait).launch { finishing.await() }
+                    session
+                }
+                // The second drain's capture: refused again, while the first wait is finishing.
+                3 -> gapAtRead()
+                else -> session
+            }
+        }
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+        assertEquals("both drains refused", 2, logs().count { it == "No account to sync: UNAUTHENTICATED" })
+
+        finishing.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, pulls())
+        assertNotNull(database.personDao().findById(bela, alice))
+    }
+
+    @Test
+    fun `a wait left for one account wakes nothing once another is active, and the other pulls with its own token`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        remotePerson("Béla")
+        toBackground()
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+
+        // Bob opens while Alice's wait is pending; then Alice's token is back.
+        importSession(bob, "b1")
+        activeOwner.ownerId.value = bob
+        advanceUntilIdle()
+        backToForeground()
+        advanceUntilIdle()
+
+        assertEquals("Bob's own full sync only", 1, pulls())
+        assertEquals(listOf(token(bob, "b1")), backend.fetchTokens.distinct())
+    }
+
+    @Test
+    fun `a wait replaced for another account never clears the wait that replaced it`() = test {
+        val coordinator = startLagging()
+        val running = checkNotNull(appScope.coroutineContext[Job]).children.toSet()
+        tokenRead = { null }
+        coordinator.requestSync()
+        advanceUntilIdle()
+        assertEquals("Alice's wait", 1, sessionWaits(running))
+
+        // Bob is active, though Alice's wait has not heard of it: Bob's refusal replaces it.
+        activeOwner.ownerId.value = bob
+        coordinator.requestSync()
+        advanceUntilIdle()
+        coordinator.requestSync()
+        advanceUntilIdle()
+
+        assertEquals("only Bob's wait", 1, sessionWaits(running))
+    }
+
+    @Test
+    fun `a wait that ends after its account is no longer active wakes nothing`() = test {
+        val coordinator = startLagging()
+        var gone = true
+        tokenRead = { session -> if (gone) null else session }
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+        ShadowLog.reset()
+
+        // Bob is active, though Alice's wait has not heard of it, and then Alice's token is
+        // usable: the same token again, so only the wait looks.
+        activeOwner.ownerId.value = bob
+        gone = false
+        auth.setSessionStatus(SessionStatus.Authenticated(session(alice, "t1"), SessionSource.Unknown))
+        advanceUntilIdle()
+
+        assertTrue("no drain for Bob woken by Alice's wait", logs().none { it.startsWith("No account to sync") })
+        assertEquals(0, pulls())
+    }
+
+    @Test
+    fun `an account opened again while its wait is pending pulls once its session is back`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        val bela = remotePerson("Béla")
+        toBackground()
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+
+        activeOwner.ownerId.value = null
+        advanceUntilIdle()
+        activeOwner.ownerId.value = alice
+        advanceUntilIdle()
+        assertEquals(0, pulls())
+
+        backToForeground()
+        advanceUntilIdle()
+
+        assertEquals(1, pulls())
+        assertNotNull(database.personDao().findById(bela, alice))
+    }
+
+    @Test
+    fun `each return after a loss the session watcher never sees pulls once`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        repeat(3) { round ->
+            var gapped = false
+            tokenRead = { session -> if (!gapped) { gapped = true; gapAtRead() } else session }
+            coordinator.requestFullSync()
+            advanceUntilIdle()
+            assertTrue(gapped)
+            assertEquals("round $round", round + 1, pulls())
+        }
+        advanceUntilIdle()
+        assertEquals("nothing more by itself", 3, pulls())
+    }
+
+    @Test
+    fun `a full sync refused while the session was still loading at start pulls once it is usable`() = test {
+        val bela = remotePerson("Béla")
+        importSession(alice, "t1")
+        toBackground()
+        start(owner = alice, secret = null)
+        assertEquals(0, pulls())
+
+        backToForeground()
+        advanceUntilIdle()
+
+        assertEquals(1, pulls())
+        assertNotNull(database.personDao().findById(bela, alice))
+    }
+
+    @Test
+    fun `a token the server keeps refusing is tried once per return, never on its own`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        var attempts = 0
+        // Each pull stops at its first read.
+        backend.beforeFetch = {
+            attempts++
+            throw RemoteException(RemoteFailure.UNAUTHENTICATED)
+        }
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+        assertEquals(1, attempts)
+
+        repeat(3) {
+            toBackground()
+            advanceUntilIdle()
+            backToForeground()
+            advanceUntilIdle()
+        }
+        assertEquals("one attempt per return", 4, attempts)
+
+        advanceUntilIdle()
+        assertEquals("nothing more by itself", 4, attempts)
+    }
+
+    @Test
+    fun `another account's token is not waited on in a loop, and the account's own token pulls`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        val bela = remotePerson("Béla")
+        toBackground()
+        importSession(bob, "b1")
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+
+        assertEquals(0, pulls())
+        val refusals = logs().count { it == "No account to sync: ACCOUNT_MISMATCH" }
+        assertTrue(refusals in 1..2)
+        advanceUntilIdle()
+        assertEquals("not retried by itself", refusals, logs().count { it == "No account to sync: ACCOUNT_MISMATCH" })
+
+        backToForeground()
+        advanceUntilIdle()
+
+        assertEquals(1, pulls())
+        assertEquals(listOf(token(alice, "t1")), backend.fetchTokens.distinct())
+        assertNotNull(database.personDao().findById(bela, alice))
+    }
+
+    @Test
+    fun `signing out while waiting for the session pulls nothing for that account, and the next account pulls its own`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        toBackground()
+        coordinator.requestFullSync()
+        advanceUntilIdle()
+
+        activeOwner.ownerId.value = null
+        auth.clearSession()
+        advanceUntilIdle()
+        // Alice's token showing up again with no account open starts nothing for her.
+        backToForeground()
+        advanceUntilIdle()
+        assertEquals(0, pulls())
+
+        importSession(bob, "b1")
+        activeOwner.ownerId.value = bob
+        advanceUntilIdle()
+
+        assertEquals(1, pulls())
+        assertEquals(listOf(token(bob, "b1")), backend.fetchTokens.distinct())
+    }
+
+    @Test
+    fun `a wait made while the session is gone is answered by its own refused drain, and the pull follows the restore`() = test {
+        val coordinator = startIdle(owner = alice, secret = "t1")
+        toBackground()
+
+        val outcome = async { coordinator.syncAndAwait(full = true) }
+        advanceUntilIdle()
+        assertEquals(DrainOutcome.SESSION_UNUSABLE, outcome.await())
+
+        backToForeground()
+        advanceUntilIdle()
+        assertEquals(1, pulls())
+    }
+
     // ---- fixtures ----
 
     /** An account that is open, while collectors of [ownerId] never hear of it. */
@@ -1435,6 +1729,38 @@ class ForegroundSyncCoordinatorTest {
             override suspend fun collect(collector: FlowCollector<UUID?>): Nothing = awaitCancellation()
         }
     }
+
+    /**
+     * The test's active account, while collectors of [ownerId] hear only the account active when
+     * they start: like a collector not yet run since the account changed.
+     */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private inner class LaggingOwner : ActiveOwner {
+        override val ownerId: StateFlow<UUID?> = object : StateFlow<UUID?> {
+            override val value: UUID? get() = activeOwner.ownerId.value
+            override val replayCache: List<UUID?> get() = listOf(value)
+            override suspend fun collect(collector: FlowCollector<UUID?>): Nothing {
+                collector.emit(value)
+                awaitCancellation()
+            }
+        }
+    }
+
+    /** A coordinator for Alice, signed in, whose waits do not hear of a change of account. */
+    private suspend fun TestScope.startLagging(): ForegroundSyncCoordinator {
+        importSession(alice, "t1")
+        activeOwner.ownerId.value = alice
+        return ForegroundSyncCoordinator(LaggingOwner(), RemoteAccounts(tokenAuth), runner, puller, scheduler, photoSync, appScope).also {
+            it.start()
+            advanceUntilIdle()
+            ShadowLog.reset()
+            backend.fetches.clear()
+        }
+    }
+
+    /** The coordinator's waits for a session, running or finishing. */
+    private fun sessionWaits(running: Set<Job>): Int =
+        checkNotNull(appScope.coroutineContext[Job]).children.count { it !in running && it.isActive }
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher) {
         try {

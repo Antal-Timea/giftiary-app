@@ -79,15 +79,23 @@ class MarkGiftIdeaGivenViewModel @AssistedInject constructor(
         _uiState.update { it.copy(price = price, priceError = null) }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
+    private fun showPriceError(error: PriceError) {
+        _uiState.update { it.copy(priceError = error, revealFirstError = true) }
+    }
+
     fun confirm() {
         val state = _uiState.value
         if (state.status != MarkGivenStatus.READY || state.isBusy) return
 
         val price = when (val result = PriceFormat.parse(state.price, state.currencyCode)) {
             is PriceFormat.ParseResult.Valid -> result.money
-            PriceFormat.ParseResult.Negative -> return _uiState.update { it.copy(priceError = PriceError.NEGATIVE) }
-            PriceFormat.ParseResult.TooPrecise -> return _uiState.update { it.copy(priceError = PriceError.TOO_PRECISE) }
-            PriceFormat.ParseResult.Invalid -> return _uiState.update { it.copy(priceError = PriceError.INVALID) }
+            PriceFormat.ParseResult.Negative -> return showPriceError(PriceError.NEGATIVE)
+            PriceFormat.ParseResult.TooPrecise -> return showPriceError(PriceError.TOO_PRECISE)
+            PriceFormat.ParseResult.Invalid -> return showPriceError(PriceError.INVALID)
         }
 
         _uiState.update { it.copy(isBusy = true, writeFailed = false) }
@@ -125,6 +133,8 @@ data class MarkGivenUiState(
     val price: String = "",
     val currencyCode: String = DefaultCurrency.CODE,
     val priceError: PriceError? = null,
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     /** The conversion is being stored; further confirmations are ignored. */
     val isBusy: Boolean = false,
     /** The last confirmation could not be stored; the input stays for another try. */

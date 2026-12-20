@@ -89,6 +89,10 @@ class OccasionEditorViewModel @AssistedInject constructor(
         _uiState.update { it.copy(writeFailed = false) }
     }
 
+    fun onFirstErrorRevealed() {
+        _uiState.update { it.copy(revealFirstError = false) }
+    }
+
     fun save() {
         val state = _uiState.value
         if (state.status != OccasionEditorStatus.EDITING || state.isBusy) return
@@ -109,7 +113,7 @@ class OccasionEditorViewModel @AssistedInject constructor(
             _uiState.update {
                 when (result) {
                     SaveOccasionResult.Saved -> it.copy(status = OccasionEditorStatus.CLOSED)
-                    is SaveOccasionResult.Invalid -> it.copy(isBusy = false, errors = result.errors)
+                    is SaveOccasionResult.Invalid -> it.copy(isBusy = false, errors = result.errors, revealFirstError = true)
                 }
             }
         }
@@ -226,6 +230,8 @@ data class OccasionEditorUiState(
     val year: String = "",
     val repeatsYearly: Boolean = true,
     val errors: Set<OccasionInputError> = emptySet(),
+    /** A save just failed validation: the screen moves focus to the first error once, then reports it. */
+    val revealFirstError: Boolean = false,
     /** A save or delete is in progress; further actions are ignored. */
     val isBusy: Boolean = false,
     val confirmingDelete: Boolean = false,

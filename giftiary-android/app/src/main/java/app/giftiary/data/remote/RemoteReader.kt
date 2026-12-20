@@ -61,6 +61,26 @@ interface RemoteReader {
     suspend fun findGiftBySourceIdea(account: RemoteAccount, giftIdeaId: UUID): RemoteGift?
 
     /**
+     * Which of [paths] some row of the account names as its photo, in any table whose rows name
+     * photos, deleted rows included.
+     *
+     * Asked right before a photo's object is deleted: it is the backend's rows that other devices
+     * show, and this device's copy of them can be behind, e.g. when its own removal of the photo
+     * lost a conflict and the winning row, still naming it, has not been pulled yet.
+     */
+    suspend fun findPhotoReferences(account: RemoteAccount, paths: Collection<String>): Set<String>
+
+    /**
+     * One page, in path order after [after], of the paths this account's live rows name whose objects
+     * are gone from the photo bucket: stale references a device that still has the file can repair.
+     * At most [MISSING_PHOTOS_PAGE]; a shorter page is the end. Null if the backend has no such
+     * function yet.
+     *
+     * @throws RemoteException
+     */
+    suspend fun findMissingPhotos(account: RemoteAccount, after: String?): List<String>?
+
+    /**
      * The ledger entry proving that [mutationId] committed, or null if there is none yet.
      *
      * Null is not proof that the mutation will never commit: a request carrying it may still be
@@ -68,3 +88,6 @@ interface RemoteReader {
      */
     suspend fun findMutation(account: RemoteAccount, mutationId: UUID): RemoteSyncMutation?
 }
+
+/** The most paths one page of [RemoteReader.findMissingPhotos] holds, as the server caps it. */
+const val MISSING_PHOTOS_PAGE = 100

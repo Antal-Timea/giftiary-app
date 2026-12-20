@@ -53,6 +53,12 @@ class SignInViewModelTest {
         assertEquals(CredentialsInputError.EMAIL_INVALID, viewModel.uiState.value.emailError)
         assertEquals(CredentialsInputError.PASSWORD_REQUIRED, viewModel.uiState.value.passwordError)
         assertFalse(viewModel.uiState.value.isSubmitting)
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.uiState.value.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.uiState.value.revealFirstError)
+        viewModel.submit()
+        assertTrue("a second refusal asks again", viewModel.uiState.value.revealFirstError)
 
         viewModel.onEmailChange("anna@example.com")
         assertNull(viewModel.uiState.value.emailError)
@@ -67,6 +73,7 @@ class SignInViewModelTest {
         viewModel.submit()
         assertEquals(AuthError.INVALID_CREDENTIALS, viewModel.uiState.value.authError)
         assertFalse(viewModel.uiState.value.isSubmitting)
+        assertFalse("a refusal from the server moves no focus", viewModel.uiState.value.revealFirstError)
 
         repository.failure = null
         viewModel.onPasswordChange("right-password")

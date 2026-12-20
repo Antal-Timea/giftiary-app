@@ -305,7 +305,7 @@ class OwnerSessionTest {
 
     @Test
     fun `an account whose deletion an earlier process left unfinished never opens, another one does`() = runTest {
-        AccountDeletionMarker(context).set(alice.id)
+        AccountDeletionMarker(context).set(alice.id, DeviceProofs.newSecret())
         auth.state.value = AuthState.SignedIn(alice)
         val recorded = startSession()
 

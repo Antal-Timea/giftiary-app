@@ -44,7 +44,10 @@ import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTaskStatus
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.OptionsMenu
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
 import app.giftiary.presentation.components.giftiaryReadableWidth
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.components.rememberUnsavedChangesGuard
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
@@ -74,6 +77,7 @@ fun OccasionEditorScreen(
             onDeleteConfirmed = viewModel::onDeleteConfirmed,
             onDeleteDismissed = viewModel::onDeleteDismissed,
             onErrorShown = viewModel::onErrorShown,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
         ),
     )
 }
@@ -92,6 +96,7 @@ class OccasionEditorActions(
     val onDeleteConfirmed: () -> Unit,
     val onDeleteDismissed: () -> Unit,
     val onErrorShown: () -> Unit,
+    val onFirstErrorRevealed: () -> Unit = {},
 )
 
 @Composable
@@ -154,6 +159,19 @@ private fun OccasionForm(
     modifier: Modifier = Modifier,
 ) {
     val canEdit = state.status == OccasionEditorStatus.EDITING && !state.isBusy
+    val titleFocus = rememberErrorFocus()
+    val dayFocus = rememberErrorFocus()
+    val monthFocus = rememberErrorFocus()
+    val yearFocus = rememberErrorFocus()
+    val errors = state.errors
+    RevealFirstError(
+        state.revealFirstError,
+        actions.onFirstErrorRevealed,
+        (state.showsTitle && OccasionInputError.TITLE_REQUIRED in errors) to titleFocus,
+        (OccasionInputError.DAY_REQUIRED in errors || OccasionInputError.DAY_NOT_IN_MONTH in errors) to dayFocus,
+        (OccasionInputError.MONTH_REQUIRED in errors) to monthFocus,
+        errors.any { it in YEAR_ERRORS } to yearFocus,
+    )
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -192,7 +210,7 @@ private fun OccasionForm(
                     value = state.title,
                     onValueChange = actions.onTitleChange,
                     label = stringResource(R.string.occasion_editor_title),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().errorFocus(titleFocus),
                     placeholder = stringResource(R.string.occasion_editor_title_hint),
                     errorMessage = errorText(state, OccasionInputError.TITLE_REQUIRED),
                     enabled = canEdit,
@@ -206,7 +224,7 @@ private fun OccasionForm(
                 value = state.day,
                 onValueChange = actions.onDayChange,
                 label = stringResource(R.string.occasion_editor_day),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(dayFocus),
                 errorMessage = errorText(state, OccasionInputError.DAY_REQUIRED, OccasionInputError.DAY_NOT_IN_MONTH),
                 enabled = canEdit,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
@@ -217,7 +235,7 @@ private fun OccasionForm(
                 selected = state.month,
                 optionLabel = { monthName(it) },
                 onSelect = actions.onMonthChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(monthFocus),
                 enabled = canEdit,
                 errorMessage = errorText(state, OccasionInputError.MONTH_REQUIRED),
             )
@@ -227,7 +245,7 @@ private fun OccasionForm(
                 label = stringResource(
                     if (state.yearRequired) R.string.occasion_editor_year else R.string.occasion_editor_year_optional,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().errorFocus(yearFocus),
                 errorMessage = errorText(
                     state,
                     OccasionInputError.NOT_A_LEAP_YEAR,
@@ -297,6 +315,8 @@ private fun RepeatsYearlyRow(checked: Boolean, onCheckedChange: (Boolean) -> Uni
         )
     }
 }
+
+private val YEAR_ERRORS = setOf(OccasionInputError.NOT_A_LEAP_YEAR, OccasionInputError.YEAR_REQUIRED, OccasionInputError.INVALID_YEAR)
 
 @Composable
 private fun errorText(state: OccasionEditorUiState, vararg shown: OccasionInputError): String? =

@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import app.giftiary.domain.model.GiftDirection
 import app.giftiary.presentation.theme.GiftiaryTheme
 import app.giftiary.testing.giftDetails
@@ -107,8 +106,8 @@ class GiftPhotoLoadingTest {
 
     @Test
     fun `a thumbnail is decoded near its size, the detail page decodes the photo whole`() {
-        val thumbnail = decodePhoto(photo.bytes, targetPx = 156) as DecodedPhoto.Ready
-        val whole = decodePhoto(photo.bytes, targetPx = null) as DecodedPhoto.Ready
+        val thumbnail = decodePhoto(photo.bytes, PhotoBox(156, 156, crop = true)) as DecodedPhoto.Ready
+        val whole = decodePhoto(photo.bytes, box = null) as DecodedPhoto.Ready
 
         assertEquals(400, thumbnail.image.width)
         assertEquals(300, thumbnail.image.height)
@@ -118,20 +117,21 @@ class GiftPhotoLoadingTest {
 
     @Test
     fun `bytes that are not an image are unreadable rather than a crash`() {
-        assertEquals(DecodedPhoto.Unreadable, decodePhoto(byteArrayOf(1, 2, 3), targetPx = 100))
-        assertEquals(DecodedPhoto.Unreadable, decodePhoto(ByteArray(0), targetPx = null))
+        assertEquals(DecodedPhoto.Unreadable, decodePhoto(byteArrayOf(1, 2, 3), PhotoBox(100, 100, crop = true)))
+        assertEquals(DecodedPhoto.Unreadable, decodePhoto(ByteArray(0), box = null))
     }
 
     @Test
-    fun `the sample keeps the shorter side at least the target`() {
+    fun `cropped to a square, the sample keeps the shorter side at least the square`() {
+        fun square(side: Int) = PhotoBox(side, side, crop = true)
         assertEquals(1, sampleSizeFor(1600, 1200, null))
-        assertEquals(1, sampleSizeFor(1600, 1200, 0))
-        assertEquals(1, sampleSizeFor(1600, 1200, 1200))
-        assertEquals(1, sampleSizeFor(1600, 1200, 700))
-        assertEquals(2, sampleSizeFor(1600, 1200, 600))
-        assertEquals(8, sampleSizeFor(1600, 1200, 150))
-        assertEquals(4, sampleSizeFor(1200, 1600, 156))
-        assertEquals(1, sampleSizeFor(100, 100, 640))
+        assertEquals(1, sampleSizeFor(1600, 1200, square(0)))
+        assertEquals(1, sampleSizeFor(1600, 1200, square(1200)))
+        assertEquals(1, sampleSizeFor(1600, 1200, square(700)))
+        assertEquals(2, sampleSizeFor(1600, 1200, square(600)))
+        assertEquals(8, sampleSizeFor(1600, 1200, square(150)))
+        assertEquals(4, sampleSizeFor(1200, 1600, square(156)))
+        assertEquals(1, sampleSizeFor(100, 100, square(640)))
     }
 
     @Test
@@ -139,7 +139,7 @@ class GiftPhotoLoadingTest {
         var firstFrame: DecodedPhoto? = null
         var latest: DecodedPhoto? = null
         compose.setContent {
-            val decoded = rememberDecoded(photo, 52.dp)
+            val decoded = rememberDecoded(photo, PhotoBox(137, 137, crop = true))
             if (firstFrame == null) firstFrame = decoded
             latest = decoded
         }

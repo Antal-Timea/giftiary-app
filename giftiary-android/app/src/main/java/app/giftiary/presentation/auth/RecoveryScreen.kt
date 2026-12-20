@@ -26,6 +26,9 @@ import app.giftiary.presentation.components.GiftiaryTaskHeader
 import app.giftiary.presentation.components.GiftiaryTextAction
 import app.giftiary.presentation.components.GiftiaryTextField
 import app.giftiary.presentation.components.LoadingContent
+import app.giftiary.presentation.components.RevealFirstError
+import app.giftiary.presentation.components.errorFocus
+import app.giftiary.presentation.components.rememberErrorFocus
 import app.giftiary.presentation.theme.GiftiarySpacing
 import app.giftiary.presentation.theme.GiftiaryTheme
 
@@ -44,6 +47,7 @@ fun RecoveryScreen(viewModel: RecoveryViewModel, modifier: Modifier = Modifier) 
             onRetry = viewModel::onRetry,
             onLeave = viewModel::onLeave,
             onSignOutOtherAccount = viewModel::onSignOutOtherAccount,
+            onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
         ),
         modifier = modifier,
     )
@@ -56,6 +60,7 @@ class RecoveryActions(
     val onRetry: () -> Unit,
     val onLeave: () -> Unit,
     val onSignOutOtherAccount: () -> Unit,
+    val onFirstErrorRevealed: () -> Unit = {},
 )
 
 @Composable
@@ -77,6 +82,14 @@ private fun NewPassword(
     actions: RecoveryActions,
     modifier: Modifier = Modifier,
 ) {
+    val passwordFocus = rememberErrorFocus()
+    val confirmationFocus = rememberErrorFocus()
+    RevealFirstError(
+        input.revealFirstError,
+        actions.onFirstErrorRevealed,
+        (input.passwordError != null) to passwordFocus,
+        (input.confirmationError != null) to confirmationFocus,
+    )
     AuthPage(modifier) {
         GiftiaryTaskHeader(
             title = stringResource(R.string.auth_new_password_title),
@@ -87,8 +100,8 @@ private fun NewPassword(
             value = input.password,
             onValueChange = actions.onPasswordChange,
             label = stringResource(R.string.auth_new_password),
-            modifier = Modifier.fillMaxWidth().padding(top = GiftiarySpacing.s),
-            placeholder = pluralStringResource(R.plurals.auth_password_hint, MIN_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH),
+            modifier = Modifier.fillMaxWidth().padding(top = GiftiarySpacing.s).errorFocus(passwordFocus),
+            supportingText = pluralStringResource(R.plurals.auth_password_hint, MIN_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH),
             errorMessage = input.passwordError?.let { inputErrorMessage(it) },
             enabled = !busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
@@ -98,7 +111,7 @@ private fun NewPassword(
             value = input.confirmation,
             onValueChange = actions.onConfirmationChange,
             label = stringResource(R.string.auth_password_confirmation),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().errorFocus(confirmationFocus),
             errorMessage = input.confirmationError?.let { inputErrorMessage(it) },
             enabled = !busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

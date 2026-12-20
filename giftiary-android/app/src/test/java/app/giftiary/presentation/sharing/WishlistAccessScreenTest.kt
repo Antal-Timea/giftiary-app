@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -27,6 +29,7 @@ import app.giftiary.domain.model.WishlistMember
 import app.giftiary.domain.repository.SharingFailure
 import app.giftiary.presentation.components.ANONYMOUS_AVATAR_TAG
 import app.giftiary.presentation.theme.GiftiaryTheme
+import app.giftiary.testing.hasError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -86,6 +89,7 @@ class WishlistAccessScreenTest {
         onSendEmailInvite = { events += "email send" },
         onRevokeEmailInvite = { events += "email revoke $it" },
         onInvitedNoticeShown = { events += "notice shown" },
+        onEmailErrorRevealed = { state = state.copy(emailForm = state.emailForm?.copy(revealError = false)) },
     )
 
     private fun show(state: WishlistAccessUiState) {
@@ -220,6 +224,23 @@ class WishlistAccessScreenTest {
             compose.onNodeWithText(text).assertExists()
             assertFalse(text, text.contains("account", ignoreCase = true))
         }
+    }
+
+    @Test
+    fun `an address refused as invalid is focused with its error`() {
+        show(loaded.copy(emailForm = EmailInviteForm(text = "bob@")))
+        state = state.copy(emailForm = EmailInviteForm(text = "bob@", error = EmailInviteError.INVALID, revealError = true))
+        compose.waitForIdle()
+        compose.onNode(hasError("Enter a valid email address.")).assertIsFocused()
+        assertFalse(state.emailForm!!.revealError)
+    }
+
+    @Test
+    fun `a refusal from the server, arriving later, does not move focus`() {
+        show(loaded.copy(emailForm = EmailInviteForm(text = "bob@example.com", isSending = true)))
+        state = state.copy(emailForm = EmailInviteForm(text = "bob@example.com", error = EmailInviteError.LIMIT))
+        compose.waitForIdle()
+        compose.onNode(hasError("You can’t send more email invites right now. Withdraw one or try again tomorrow.")).assertIsNotFocused()
     }
 
     @Test

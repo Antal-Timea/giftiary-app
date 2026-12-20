@@ -39,6 +39,7 @@ fun CreateAccountScreen(
         onPasswordChange = viewModel::onPasswordChange,
         onPasswordConfirmationChange = viewModel::onPasswordConfirmationChange,
         onSubmit = viewModel::submit,
+        onFirstErrorRevealed = viewModel::onFirstErrorRevealed,
         onBack = onBack,
         providers = providers,
         providerState = providerState,
@@ -63,6 +64,7 @@ internal fun CreateAccountContent(
     providerState: ProviderSignInState,
     onProvider: (AuthProvider) -> Unit,
     modifier: Modifier = Modifier,
+    onFirstErrorRevealed: () -> Unit = {},
 ) {
     AuthPage(modifier) {
         GiftiaryTaskHeader(
@@ -87,6 +89,7 @@ internal fun CreateAccountContent(
             passwordConfirmation = state.passwordConfirmation,
             confirmationError = state.confirmationError,
             onPasswordConfirmationChange = onPasswordConfirmationChange,
+            onFirstErrorRevealed = onFirstErrorRevealed,
         )
         GiftiaryPrimaryButton(
             text = stringResource(R.string.auth_create_account),

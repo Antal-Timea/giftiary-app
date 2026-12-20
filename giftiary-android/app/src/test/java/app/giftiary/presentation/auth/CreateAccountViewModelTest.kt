@@ -108,6 +108,12 @@ class CreateAccountViewModelTest {
         enter("anna@example.com", "long enough", confirmation = "")
         viewModel.submit()
         assertEquals(CredentialsInputError.CONFIRMATION_REQUIRED, viewModel.uiState.value.confirmationError)
+        // Each refused save asks once for focus on the first error; the screen reports it done.
+        assertTrue(viewModel.uiState.value.credentials.revealFirstError)
+        viewModel.onFirstErrorRevealed()
+        assertFalse(viewModel.uiState.value.credentials.revealFirstError)
+        viewModel.submit()
+        assertTrue("a second refusal asks again", viewModel.uiState.value.credentials.revealFirstError)
 
         viewModel.onPasswordChange("another password")
 
